@@ -1,0 +1,12 @@
+{
+  "name": "gecreativ-studio-os",
+  "version": "1.0.0",
+  "private": true,
+  "description": "GECREATIV Studio OS - sistem operasional agency",
+  "scripts": {
+    "start": "node server/index.js"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

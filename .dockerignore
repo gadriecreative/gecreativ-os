@@ -1,0 +1,17 @@
+.git
+.gitignore
+.freebuff
+.cloud-attachments
+backups
+assets
+affinity-batch-export
+affinity-brand-guideline
+freebuff-sites-build
+server/.env
+server/.env.*
+server/data
+*.png
+*.jpg
+*.jpeg
+*.log
+*.md
