@@ -96,7 +96,6 @@ a.brand{display:flex;flex-direction:column;align-items:center;text-align:center;
 .nav-item.active .nav-dot{background:var(--brand);border-color:#f5f1e4}
 .sidebar-spacer{flex:1;min-height:12px}
 .studio-card{display:none}
-.backup-card{display:none}
 .profile{display:flex;align-items:center;justify-content:flex-start;gap:10px;padding:8px 6px 0;margin-top:4px;width:100%;flex:none}
 .profile-avatar{width:42px;height:42px;border-radius:50%;background:#e3f3ea;flex:none;overflow:hidden;box-shadow:0 8px 18px rgba(16,24,40,.22)}
 .profile-avatar img{width:100%;height:100%;object-fit:cover;display:block}
@@ -994,12 +993,6 @@ textarea.input{height:auto;min-height:86px;padding:11px 13px;resize:vertical;lin
   .studio-bar i{display:block;height:100%;border-radius:99px;background:var(--brand)}
   .studio-note{font-size:11px;color:#b9b3a8;line-height:1.45}
   .studio-note b{color:#fff;font-weight:600}
-  .backup-card{display:block;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);border-radius:16px;padding:12px 13px;margin-bottom:14px}
-  .backup-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;color:#b9b3a8;margin-bottom:9px}
-  .backup-head small{font-size:9.5px;font-weight:700;letter-spacing:.14em;color:#8e887d}
-  .backup-actions{display:grid;grid-template-columns:1fr 1fr;gap:7px}
-  .backup-actions button{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;border-radius:10px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:#fff;font-size:11.5px;font-weight:600;transition:.16s}
-  .backup-actions button:hover{background:var(--brand);border-color:var(--brand);color:#fff}
   .profile{justify-content:flex-start;gap:10px;padding:14px 6px 0;border-top:1px solid rgba(255,255,255,.1);margin-top:2px}
   .profile-name{font-size:12.5px;font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .profile-role{font-size:10.5px;color:#a9a398;margin-top:1px}

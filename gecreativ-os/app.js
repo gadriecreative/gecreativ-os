@@ -2,7 +2,7 @@
 
 /* =========================================================
    GECREATIV Studio OS — aplikasi operasional agency
-   Data tersimpan lokal di browser (localStorage).
+   Data tersimpan di server (SQLite) dan di-cache lokal di browser.
    ========================================================= */
 
 const STORE_KEY = 'gecreativ-os-data-v1';
@@ -29,7 +29,9 @@ let EN = {
   'Anggota tim tidak ditemukan.': 'Team member not found.',
   'Arus kas': 'Cash flow',
   'Atur alur kerja kreatif: tarik kartu ke kolom lain atau klik panah untuk memindahkan tugas. Klik kartu untuk membuka detailnya.': 'Manage the creative flow: drag a card to another column or click the arrow to move a task. Click a card to open the details.',
-  'Atur profil ruang kerja dan kelola data operasional. Semua data tersimpan lokal di browser ini.': 'Set up the workspace profile and manage operational data. All data is saved locally in this browser.',
+  'Atur profil ruang kerja dan kelola data operasional. Data tersimpan di server dan dipakai bersama tim.': 'Set up the workspace profile and manage operational data. Data is saved on the server and shared with the team.',
+  'Aksi ini hanya dapat dilakukan oleh CEO.': 'Only the CEO can do this action.',
+  'Ekspor dan impor data hanya dapat dilakukan oleh CEO.': 'Export and import are available only to the CEO.', 
   'Avatar anggota': 'Member avatar',
   'Avatar profil': 'Profile avatar',
   'Ikon profil di sidebar. Pilih salah satu dari 6 avatar atau unggah foto sendiri.': 'Sidebar profile icon. Pick one of 6 avatars or upload your own photo.',
@@ -1623,6 +1625,7 @@ function renderShell() {
     </div>`).join('');
 
   const sidebar = `
+    <input id="import-file" type="file" accept=".json,application/json" hidden />
     <aside class="sidebar${ui.sidebarOpen ? ' open' : ''}" aria-label="${esc(tr('Navigasi utama'))}">
       <a class="brand" href="#/dashboard" aria-label="Geflow. by gecreativ">
         <span class="brand-name">Geflow<span class="brand-dot">.</span></span>
@@ -1636,18 +1639,10 @@ function renderShell() {
         <div class="studio-bar"><i style="width:${pct}%"></i></div>
         <div class="studio-note"><b>${esc(tr('{done} dari {total} tugas', { done: doneTasks, total: totalTasks }))}</b> ${esc(tr('selesai.'))} ${esc(tr('{open} tugas masih berjalan.', { open: openTasks }))}</div>
       </div>
-      <div class="backup-card">
-        <div class="backup-head"><span>${esc(tr('Backup data'))}</span><small>JSON</small></div>
-        <div class="backup-actions">
-          <button type="button" data-action="export-data" title="${esc(tr('Unduh file cadangan data'))}">${icon('download', 14)} ${esc(tr('Ekspor'))}</button>
-          <button type="button" data-action="import-data" title="${esc(tr('Pulihkan data dari file cadangan'))}">${icon('upload', 14)} ${esc(tr('Impor'))}</button>
-        </div>
-        <input id="import-file" type="file" accept=".json,application/json" hidden />
-      </div>
       <div class="profile" title="${esc(p.name)} · ${esc(p.role)}">
         ${profileAvatar(p)}
         <div class="profile-info"><div class="profile-name">${esc(p.name)}</div><div class="profile-role">${esc(p.role)}</div></div>
-        <button type="button" class="sidebar-reset" data-action="reset-data" title="${esc(tr('Kembalikan data contoh'))}" aria-label="${esc(tr('Kembalikan data contoh'))}">${icon('repeat', 16)}</button>
+        ${isCeoUser() ? `<button type="button" class="sidebar-reset" data-action="reset-data" title="${esc(tr('Kembalikan data contoh'))}" aria-label="${esc(tr('Kembalikan data contoh'))}">${icon('repeat', 16)}</button>` : ''}
         <button type="button" class="sidebar-reset" data-action="logout" title="${esc(tr('Keluar'))}" aria-label="${esc(tr('Keluar'))}">${icon('arrowRight', 16)}</button>
       </div>
     </aside>
@@ -3026,7 +3021,7 @@ function renderSettingsPage() {
       <div>
         <span class="eyebrow">${esc(tr('Preferensi'))}</span>
         <h1>${heading('settings')}</h1>
-        <p class="lead">${esc(tr('Atur profil ruang kerja dan kelola data operasional. Semua data tersimpan lokal di browser ini.'))}</p>
+        <p class="lead">${esc(tr('Atur profil ruang kerja dan kelola data operasional. Data tersimpan di server dan dipakai bersama tim.'))}</p>
       </div>
     </div>
     <div class="settings-grid">
@@ -3103,13 +3098,15 @@ function renderSettingsPage() {
         <div class="card-head"><div><h3>${esc(tr('Data & backup'))}</h3><p class="card-sub">${esc(tr('Ekspor semua data ke file JSON, atau pulihkan dari file cadangan.'))}</p></div></div>
         <div class="settings-body">
           <div class="data-stats">${counts.map(([label, n]) => `<div class="detail-box"><span>${esc(label)}</span><b>${n}</b></div>`).join('')}</div>
+          ${isCeoUser() ? `
           <div class="data-actions">
             <button type="button" class="btn btn-ghost" data-action="export-data">${icon('download', 15)} ${esc(tr('Ekspor data'))}</button>
             <button type="button" class="btn btn-ghost" data-action="import-data">${icon('upload', 15)} ${esc(tr('Impor data'))}</button>
           </div>
-          <p class="form-note" style="margin:14px 0 0">${esc(tr('File cadangan memuat seluruh modul: CRM, klien, proyek, penawaran, keuangan, tim, dan agenda. Impor akan mengganti data yang ada.'))}</p>
+          <p class="form-note" style="margin:14px 0 0">${esc(tr('File cadangan memuat seluruh modul: CRM, klien, proyek, penawaran, keuangan, tim, dan agenda. Impor akan mengganti data yang ada.'))}</p>` : `<p class="form-note" style="margin:14px 0 0">${esc(tr('Ekspor dan impor data hanya dapat dilakukan oleh CEO.'))}</p>`}
         </div>
       </section>
+      ${isCeoUser() ? `
       <section class="card settings-danger">
         <div class="card-head"><div><h3>${esc(tr('Mulai ulang data'))}</h3><p class="card-sub">${esc(tr('Ganti semua data dengan data contoh bawaan aplikasi.'))}</p></div></div>
         <div class="settings-body">
@@ -3119,7 +3116,7 @@ function renderSettingsPage() {
             <button type="button" class="btn btn-danger-ghost" data-action="reset-empty">${icon('trash', 15)} ${esc(tr('Mulai dari 0'))}</button>
           </div>
         </div>
-      </section>
+      </section>` : ''}
       <section class="card settings-lang">
         <div class="card-head"><div><h3>${esc(tr('Bahasa'))}</h3><p class="card-sub">${esc(tr('Pilih bahasa tampilan aplikasi.'))}</p></div></div>
         <div class="settings-body">
@@ -3959,7 +3956,12 @@ function resetUiAfterReplace() {
   ui.calMonth = new Date(now.getFullYear(), now.getMonth(), 1); ui.selectedDate = todayISO();
   ui.drawer = null; ui.modal = null; ui.sidebarOpen = false; ui.searchOpen = false; ui.searchQuery = '';
 }
+function isCeoUser() {
+  if (!api.enabled || !api.user) return true;
+  return api.user.systemRole === 'ceo';
+}
 function resetData() {
+  if (!isCeoUser()) { showToast(tr('Aksi ini hanya dapat dilakukan oleh CEO.'), 'error'); return; }
   if (!confirm(tr('Kembalikan semua data ke contoh awal? Semua perubahan yang Anda buat akan hilang.'))) return;
   state = seedData();
   save();
@@ -3976,6 +3978,7 @@ function emptyData() {
   };
 }
 function resetToEmpty() {
+  if (!isCeoUser()) { showToast(tr('Aksi ini hanya dapat dilakukan oleh CEO.'), 'error'); return; }
   if (!confirm(tr('Mulai dari data kosong? Semua data yang ada akan hilang.'))) return;
   state = emptyData();
   save();
@@ -4063,6 +4066,7 @@ function normalizeState(raw) {
   };
 }
 function exportData() {
+  if (!isCeoUser()) { showToast(tr('Aksi ini hanya dapat dilakukan oleh CEO.'), 'error'); return; }
   const payload = { app: 'gecreativ-os', version: DATA_VERSION, exportedAt: new Date().toISOString(), data: state };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
@@ -4185,6 +4189,7 @@ function printInvoice(id) {
 }
 function importDataFile(file) {
   if (!file) return;
+  if (!isCeoUser()) { showToast(tr('Aksi ini hanya dapat dilakukan oleh CEO.'), 'error'); return; }
   if (file.size > 5 * 1024 * 1024) { showToast(tr('File cadangan terlalu besar (maksimal 5 MB).'), 'error'); return; }
   file.text().then(async text => {
     let parsed;
