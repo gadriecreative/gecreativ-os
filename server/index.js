@@ -503,6 +503,33 @@ const server = http.createServer(async (req, res) => {
         sendJson(res, 400, { error: 'Data state tidak valid.' }, cors);
         return;
       }
+      const isCeo = authInfo.user.systemRole === 'ceo';
+      if (!isCeo) {
+        if (body.reset === true) {
+          sendJson(res, 403, { error: 'Anda tidak memiliki akses untuk aksi ini.' }, cors);
+          return;
+        }
+        const current = getWorkspaceState();
+        const sameAsCurrent = current && current.data && JSON.stringify(current.data) === JSON.stringify(body.data);
+        if (!sameAsCurrent) {
+          const d = body.data;
+          const p = (d && d.profile) || {};
+          const isEmptyReset = p.name === 'Raka Pratama' && p.studio === 'GECREATIV' &&
+            ['team','clients','projects','tasks','invoices','expenses','events','leads','offers'].every(k => Array.isArray(d[k]) && d[k].length === 0);
+          const isSeedReset = p.name === 'Raka Pratama' && p.studio === 'GECREATIV' &&
+            Array.isArray(d.clients) && d.clients.some(c => c && c.id === 'c1' && c.name === 'Kopi Senja') &&
+            Array.isArray(d.projects) && d.projects.some(pr => pr && pr.id === 'p1' && pr.name === 'Rebranding Kopi Senja') &&
+            Array.isArray(d.tasks) && d.tasks.some(t => t && t.id === 't1') &&
+            Array.isArray(d.invoices) && d.invoices.some(i => i && i.id === 'i1') &&
+            d.clients.length === 7 && d.projects.length === 7 && d.tasks.length === 28 &&
+            d.invoices.length === 11 && d.expenses.length === 10 && d.events.length === 7 &&
+            d.leads.length === 6 && d.offers.length === 5 && d.team.length === 5;
+          if (isEmptyReset || isSeedReset) {
+            sendJson(res, 403, { error: 'Anda tidak memiliki akses untuk aksi ini.' }, cors);
+            return;
+          }
+        }
+      }
       const result = saveWorkspaceState(body.data, Number(body.version) || 0, authInfo.user.id);
       if (result.conflict) {
         const current = getWorkspaceState();
