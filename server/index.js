@@ -396,7 +396,7 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/auth/google' && req.method === 'GET') {
       if (!glConfigured()) {
-        sendJson(res, 400, { error: 'Login Google belum dikonfigurasi di server. Isi GOOGLE_CLIENT_ID dan GOOGLE_CLIENT_SECRET di server/.env.' }, cors);
+        sendJson(res, 400, { error: 'Login Google belum diaktifkan di aplikasi ini. Hubungi pengelola aplikasi.' }, cors);
         return;
       }
       const state = crypto.randomBytes(16).toString('hex');
@@ -733,7 +733,7 @@ const server = http.createServer(async (req, res) => {
       if (!authInfo) return;
       if (!requireRole(authInfo, res, ['ceo'])) return;
       if (!gdConfigured()) {
-        sendJson(res, 400, { error: 'Google Drive belum dikonfigurasi di server. Isi GOOGLE_CLIENT_ID dan GOOGLE_CLIENT_SECRET di server/.env.' }, cors);
+        sendJson(res, 400, { error: 'Google Drive belum diaktifkan di aplikasi ini. Hubungi pengelola aplikasi.' }, cors);
         return;
       }
       const state = crypto.randomBytes(16).toString('hex');

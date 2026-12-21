@@ -31,7 +31,9 @@ let EN = {
   'Atur alur kerja kreatif: tarik kartu ke kolom lain atau klik panah untuk memindahkan tugas. Klik kartu untuk membuka detailnya.': 'Manage the creative flow: drag a card to another column or click the arrow to move a task. Click a card to open the details.',
   'Atur profil ruang kerja dan kelola data operasional. Data tersimpan di server dan dipakai bersama tim.': 'Set up the workspace profile and manage operational data. Data is saved on the server and shared with the team.',
   'Aksi ini hanya dapat dilakukan oleh CEO.': 'Only the CEO can do this action.',
-  'Ekspor dan impor data hanya dapat dilakukan oleh CEO.': 'Export and import are available only to the CEO.', 
+  'Ekspor dan impor data hanya dapat dilakukan oleh CEO.': 'Export and import are available only to the CEO.',
+  'Google Drive belum diaktifkan di ruang kerja ini. Hubungi pengelola aplikasi untuk mengaktifkannya.': 'Google Drive is not active in this workspace yet. Contact the app administrator to activate it.',
+  'Belum aktif': 'Not active', 
   'Avatar anggota': 'Member avatar',
   'Avatar profil': 'Profile avatar',
   'Ikon profil di sidebar. Pilih salah satu dari 6 avatar atau unggah foto sendiri.': 'Sidebar profile icon. Pick one of 6 avatars or upload your own photo.',
@@ -3075,13 +3077,11 @@ function renderSettingsPage() {
         <div class="card-head"><div><h3>${esc(tr('Integrasi'))}</h3><p class="card-sub">${esc(tr('Hubungkan layanan eksternal. Saat ini mendukung Google Drive untuk lampiran file.'))}</p></div></div>
         <div class="settings-body">
           <div class="data-stats">
-            <div class="detail-box"><span>${esc(tr('Google Drive'))}</span><b>${gdStatus.connected ? esc(tr('Terhubung')) : esc(tr('Belum terhubung'))}</b></div>
+            <div class="detail-box"><span>${esc(tr('Google Drive'))}</span><b>${gdStatus.configured ? (gdStatus.connected ? esc(tr('Terhubung')) : esc(tr('Belum terhubung'))) : esc(tr('Belum aktif'))}</b></div>
             ${gdStatus.accountEmail ? `<div class="detail-box"><span>${esc(tr('Akun'))}</span><b>${esc(gdStatus.accountEmail)}</b></div>` : ''}
-            <div class="detail-box"><span>${esc(tr('Status server'))}</span><b>${gdStatus.configured ? esc(tr('Siap')) : esc(tr('Belum dikonfigurasi'))}</b></div>
           </div>
           ${!gdStatus.configured ? `
-          <p class="form-note warn" style="margin:0 0 12px">${esc(tr('Isi GOOGLE_CLIENT_ID dan GOOGLE_CLIENT_SECRET di server/.env, lalu restart server. Lihat server/.env.example.'))}</p>
-          <p class="form-note" style="margin:0 0 12px">${esc(tr('Redirect URI yang harus didaftarkan di Google Cloud:'))} <code>${esc(gdStatus.redirectUri || '')}</code></p>` : ''}
+          <p class="form-note" style="margin:0">${esc(tr('Google Drive belum diaktifkan di ruang kerja ini. Hubungi pengelola aplikasi untuk mengaktifkannya.'))}</p>` : ''}
           ${gdStatus.configured ? `
           <div class="form-grid" style="margin-bottom:10px">
             ${formField(tr('Folder ID Google Drive (opsional)'), `<input class="input" id="gd-folder-input" type="text" value="${esc(gdStatus.folderId || '')}" placeholder="${esc(tr('Kosongkan untuk root My Drive'))}" />`)}
@@ -3091,7 +3091,7 @@ function renderSettingsPage() {
             ${gdStatus.connected ? `<button type="button" class="btn btn-ghost btn-sm" data-action="gd-disconnect">${icon('x', 14)} ${esc(tr('Putuskan'))}</button>` : `<button type="button" class="btn btn-primary btn-sm" data-action="gd-connect">${icon('upload', 14)} ${esc(tr('Hubungkan Google Drive'))}</button>`}
             <button type="button" class="btn btn-ghost btn-sm" data-action="gd-refresh">${icon('repeat', 14)} ${esc(tr('Segarkan status'))}</button>
           </div>` : ''}
-          <p class="form-note" style="margin:0">${esc(tr('Setelah terhubung, tombol "Unggah ke Google Drive" muncul di detail proyek untuk lampiran.'))}</p>
+          ${gdStatus.configured ? `<p class="form-note" style="margin:0">${esc(tr('Setelah terhubung, tombol "Unggah ke Google Drive" muncul di detail proyek untuk lampiran.'))}</p>` : ''}
         </div>
       </section>
       <section class="card" style="grid-column:1 / -1">
