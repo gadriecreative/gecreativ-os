@@ -3960,11 +3960,20 @@ function isCeoUser() {
   if (!api.enabled || !api.user) return true;
   return api.user.systemRole === 'ceo';
 }
-function resetData() {
+async function resetData() {
   if (!isCeoUser()) { showToast(tr('Aksi ini hanya dapat dilakukan oleh CEO.'), 'error'); return; }
   if (!confirm(tr('Kembalikan semua data ke contoh awal? Semua perubahan yang Anda buat akan hilang.'))) return;
-  state = seedData();
-  save();
+  const next = seedData();
+  if (api.enabled && api.user) {
+    try {
+      const res = await apiRequest('/api/reset', { method: 'POST', body: JSON.stringify({ data: next }) });
+      if (!res.ok) { const b = await res.json().catch(() => ({})); showToast(b.error || tr('Gagal mereset data.'), 'error'); return; }
+      const body = await res.json().catch(() => ({}));
+      state = next; api.version = body.version || 1;
+    } catch (err) { showToast(tr('Koneksi ke server gagal.'), 'error'); return; }
+  } else {
+    state = next; save();
+  }
   resetUiAfterReplace();
   render();
   showToast(tr('Data contoh berhasil dikembalikan.'));
@@ -3977,11 +3986,20 @@ function emptyData() {
     team: [], clients: [], projects: [], tasks: [], invoices: [], expenses: [], events: [], leads: [], offers: []
   };
 }
-function resetToEmpty() {
+async function resetToEmpty() {
   if (!isCeoUser()) { showToast(tr('Aksi ini hanya dapat dilakukan oleh CEO.'), 'error'); return; }
   if (!confirm(tr('Mulai dari data kosong? Semua data yang ada akan hilang.'))) return;
-  state = emptyData();
-  save();
+  const next = emptyData();
+  if (api.enabled && api.user) {
+    try {
+      const res = await apiRequest('/api/reset', { method: 'POST', body: JSON.stringify({ data: next }) });
+      if (!res.ok) { const b = await res.json().catch(() => ({})); showToast(b.error || tr('Gagal mereset data.'), 'error'); return; }
+      const body = await res.json().catch(() => ({}));
+      state = next; api.version = body.version || 1;
+    } catch (err) { showToast(tr('Koneksi ke server gagal.'), 'error'); return; }
+  } else {
+    state = next; save();
+  }
   resetUiAfterReplace();
   render();
   showToast(tr('Data kosong berhasil dibuat.'));

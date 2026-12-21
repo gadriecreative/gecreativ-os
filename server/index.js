@@ -691,6 +691,26 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    /* ---------- reset data (CEO only) ---------- */
+    if (pathname === '/api/reset' && req.method === 'POST') {
+      const authInfo = requireAuth(req, res);
+      if (!authInfo) return;
+      if (!requireRole(authInfo, res, ['ceo'])) return;
+      const body = await readBody(req);
+      const data = body && typeof body === 'object' && body.data ? body.data : body;
+      if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        sendJson(res, 400, { error: 'Data tidak valid.' }, cors);
+        return;
+      }
+      const now = nowIso();
+      transaction(() => {
+        run('DELETE FROM workspace_state WHERE id = 1');
+        run('INSERT INTO workspace_state (id, data, version, updated_at, updated_by) VALUES (1, ?, 1, ?, ?)', JSON.stringify(data), now, authInfo.user.id);
+      });
+      sendJson(res, 200, { ok: true, version: 1 }, cors);
+      return;
+    }
+
     /* ---------- integrations: Google Drive ---------- */
     if (pathname === '/api/integrations' && req.method === 'GET') {
       const authInfo = requireAuth(req, res);
