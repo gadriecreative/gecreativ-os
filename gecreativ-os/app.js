@@ -1786,7 +1786,6 @@ function renderShell() {
       <a class="brand" href="#/dashboard" aria-label="Geflow. by gecreativ">
         <span class="brand-name">Geflow<span class="brand-dot">.</span></span>
         <span class="brand-sub">created by gecreativ</span>
-        <span class="workspace-name">${esc((api.user && api.user.workspaceName) || p.studio || 'GECREATIV')}</span>
       </a>
       <nav>${nav}</nav>
       <div class="sidebar-spacer"></div>
