@@ -31,7 +31,37 @@ fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 
 const db = new DatabaseSync(dbPath);
 db.exec('PRAGMA foreign_keys = ON');
+db.exec('PRAGMA journal_mode = WAL');
 
+function nowIso() {
+  return new Date().toISOString();
+}
+
+function run(sql, ...params) {
+  return db.prepare(sql).run(...params);
+}
+
+function get(sql, ...params) {
+  return db.prepare(sql).get(...params);
+}
+
+function all(sql, ...params) {
+  return db.prepare(sql).all(...params);
+}
+
+function transaction(fn) {
+  db.exec('BEGIN');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+/* ---------- base schema (single-workspace legacy tables kept for migration) ---------- */
 db.exec(`
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
@@ -94,31 +124,140 @@ CREATE TABLE IF NOT EXISTS invitations (
 );
 `);
 
-function nowIso() {
-  return new Date().toISOString();
+/* ---------- multi-tenant schema ---------- */
+db.exec(`
+CREATE TABLE IF NOT EXISTS workspaces (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  slug TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS workspace_states (
+  workspace_id TEXT PRIMARY KEY,
+  data TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL,
+  updated_by TEXT,
+  FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS workspace_integrations (
+  workspace_id TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  config TEXT NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL DEFAULT 'disconnected',
+  updated_at TEXT NOT NULL,
+  updated_by TEXT,
+  PRIMARY KEY (workspace_id, provider),
+  FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  user_id TEXT,
+  kind TEXT NOT NULL DEFAULT 'info',
+  title TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '',
+  link TEXT NOT NULL DEFAULT '',
+  dedupe_key TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS notification_reads (
+  notification_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  read_at TEXT NOT NULL,
+  PRIMARY KEY (notification_id, user_id),
+  FOREIGN KEY (notification_id) REFERENCES notifications(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  user_id TEXT,
+  user_name TEXT NOT NULL DEFAULT '',
+  action TEXT NOT NULL,
+  entity TEXT NOT NULL DEFAULT '',
+  entity_id TEXT NOT NULL DEFAULT '',
+  summary TEXT NOT NULL DEFAULT '',
+  ip TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS error_logs (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT,
+  user_id TEXT,
+  source TEXT NOT NULL DEFAULT 'server',
+  method TEXT NOT NULL DEFAULT '',
+  path TEXT NOT NULL DEFAULT '',
+  status INTEGER NOT NULL DEFAULT 500,
+  message TEXT NOT NULL DEFAULT '',
+  stack TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS health_checks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  checked_at TEXT NOT NULL,
+  ok INTEGER NOT NULL DEFAULT 1,
+  latency_ms REAL NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_audit_workspace ON audit_logs(workspace_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_errors_workspace ON error_logs(workspace_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notifications_workspace ON notifications(workspace_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+`);
+
+function hasColumn(table, column) {
+  return all(`PRAGMA table_info(${table})`).some(c => c.name === column);
 }
 
-function run(sql, ...params) {
-  return db.prepare(sql).run(...params);
+if (!hasColumn('users', 'workspace_id')) {
+  db.exec("ALTER TABLE users ADD COLUMN workspace_id TEXT NOT NULL DEFAULT ''");
 }
 
-function get(sql, ...params) {
-  return db.prepare(sql).get(...params);
+/* ---------- workspace bootstrap & migration from legacy singleton tables ---------- */
+let defaultWorkspace = get('SELECT * FROM workspaces ORDER BY created_at ASC LIMIT 1');
+if (!defaultWorkspace) {
+  const legacyState = get('SELECT data FROM workspace_state WHERE id = 1');
+  let studio = 'GECREATIV';
+  if (legacyState) {
+    try {
+      const parsed = JSON.parse(legacyState.data);
+      studio = (parsed && parsed.profile && parsed.profile.studio) || studio;
+    } catch (err) { /* noop */ }
+  }
+  const wsId = 'ws_default';
+  const createdAt = nowIso();
+  run('INSERT INTO workspaces (id, name, slug, created_at) VALUES (?, ?, ?, ?)',
+    wsId, String(studio || 'GECREATIV'), 'gecreativ', createdAt);
+  defaultWorkspace = get('SELECT * FROM workspaces WHERE id = ?', wsId);
 }
 
-function all(sql, ...params) {
-  return db.prepare(sql).all(...params);
+const DEFAULT_WORKSPACE_ID = defaultWorkspace.id;
+run("UPDATE users SET workspace_id = ? WHERE workspace_id IS NULL OR workspace_id = ''", DEFAULT_WORKSPACE_ID);
+
+const hasNewState = get('SELECT 1 AS x FROM workspace_states LIMIT 1');
+if (!hasNewState) {
+  const legacyState = get('SELECT data, version, updated_at, updated_by FROM workspace_state WHERE id = 1');
+  if (legacyState) {
+    run('INSERT INTO workspace_states (workspace_id, data, version, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)',
+      DEFAULT_WORKSPACE_ID, legacyState.data, legacyState.version || 1, legacyState.updated_at || nowIso(), legacyState.updated_by || null);
+  }
 }
 
-function transaction(fn) {
-  db.exec('BEGIN');
-  try {
-    const result = fn();
-    db.exec('COMMIT');
-    return result;
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
+const hasNewIntegrations = get('SELECT 1 AS x FROM workspace_integrations LIMIT 1');
+if (!hasNewIntegrations) {
+  const legacyInt = get('SELECT provider, config, status, updated_at, updated_by FROM integrations WHERE provider = ?', 'google-drive');
+  if (legacyInt) {
+    run('INSERT OR REPLACE INTO workspace_integrations (workspace_id, provider, config, status, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?)',
+      DEFAULT_WORKSPACE_ID, legacyInt.provider, legacyInt.config, legacyInt.status, legacyInt.updated_at || nowIso(), legacyInt.updated_by || null);
   }
 }
 
@@ -132,7 +271,8 @@ function toUserTeamShape(user) {
     bg: user.bg,
     fg: user.fg,
     avatarId: user.avatar_id,
-    photo: user.photo
+    photo: user.photo,
+    systemRole: user.system_role
   };
 }
 
@@ -146,5 +286,6 @@ module.exports = {
   get,
   all,
   transaction,
-  toUserTeamShape
+  toUserTeamShape,
+  DEFAULT_WORKSPACE_ID
 };

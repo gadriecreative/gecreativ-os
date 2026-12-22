@@ -42,13 +42,17 @@ function createSession(userId, userAgent, ip) {
   return { sessionId: id, accessToken, refreshToken, accessExpires, refreshExpires };
 }
 
+const SESSION_SELECT = `
+  SELECT s.*, u.id AS uid, u.email, u.name, u.system_role, u.position, u.initials, u.avatar_id, u.photo, u.bg, u.fg,
+         u.active, u.must_change_password, u.workspace_id, w.name AS workspace_name, w.slug AS workspace_slug
+  FROM sessions s
+  JOIN users u ON u.id = s.user_id
+  LEFT JOIN workspaces w ON w.id = u.workspace_id
+`;
+
 function findSessionByAccess(accessToken) {
   if (!accessToken) return null;
-  const row = get(`
-    SELECT s.*, u.id AS uid, u.email, u.name, u.system_role, u.position, u.initials, u.avatar_id, u.photo, u.bg, u.fg, u.active, u.must_change_password
-    FROM sessions s JOIN users u ON u.id = s.user_id
-    WHERE s.access_token_hash = ? AND s.revoked_at IS NULL
-  `, sha256(accessToken));
+  const row = get(`${SESSION_SELECT} WHERE s.access_token_hash = ? AND s.revoked_at IS NULL`, sha256(accessToken));
   if (!row) return null;
   if (new Date(row.access_expires_at) <= new Date()) return null;
   if (!row.active) return null;
@@ -57,11 +61,7 @@ function findSessionByAccess(accessToken) {
 
 function findSessionByRefresh(refreshToken) {
   if (!refreshToken) return null;
-  const row = get(`
-    SELECT s.*, u.id AS uid, u.email, u.name, u.system_role, u.position, u.initials, u.avatar_id, u.photo, u.bg, u.fg, u.active, u.must_change_password
-    FROM sessions s JOIN users u ON u.id = s.user_id
-    WHERE s.refresh_token_hash = ? AND s.revoked_at IS NULL
-  `, sha256(refreshToken));
+  const row = get(`${SESSION_SELECT} WHERE s.refresh_token_hash = ? AND s.revoked_at IS NULL`, sha256(refreshToken));
   if (!row) return null;
   if (new Date(row.refresh_expires_at) <= new Date()) return null;
   if (!row.active) return null;
@@ -76,12 +76,30 @@ function revokeAllUserSessions(userId) {
   run('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL', nowIso(), userId);
 }
 
+const ROLES = ['ceo', 'manager', 'finance', 'employee'];
+
+function permissionsFor(role) {
+  const isCeo = role === 'ceo';
+  return {
+    manageUsers: isCeo,
+    manageOperations: isCeo || role === 'manager' || role === 'employee',
+    manageFinance: isCeo || role === 'manager' || role === 'finance',
+    exportReports: isCeo || role === 'manager' || role === 'finance',
+    viewAudit: isCeo || role === 'manager',
+    viewMonitor: isCeo,
+    resetData: isCeo,
+    integrations: isCeo,
+    manageReminders: isCeo || role === 'manager' || role === 'finance'
+  };
+}
+
 function publicUser(row) {
+  const systemRole = row.system_role || 'employee';
   return {
     id: row.uid || row.id,
     email: row.email,
     name: row.name,
-    systemRole: row.system_role,
+    systemRole,
     position: row.position,
     initials: row.initials,
     avatarId: row.avatar_id,
@@ -89,7 +107,11 @@ function publicUser(row) {
     bg: row.bg,
     fg: row.fg,
     active: Boolean(row.active),
-    mustChangePassword: Boolean(row.must_change_password || row.mustChangePassword)
+    mustChangePassword: Boolean(row.must_change_password || row.mustChangePassword),
+    workspaceId: row.workspace_id || '',
+    workspaceName: row.workspace_name || '',
+    workspaceSlug: row.workspace_slug || '',
+    permissions: permissionsFor(systemRole)
   };
 }
 
@@ -103,5 +125,7 @@ module.exports = {
   findSessionByRefresh,
   revokeSession,
   revokeAllUserSessions,
-  publicUser
+  publicUser,
+  permissionsFor,
+  ROLES
 };

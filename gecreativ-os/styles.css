@@ -1159,3 +1159,51 @@ textarea.input{height:auto;min-height:86px;padding:11px 13px;resize:vertical;lin
   .login-shell{grid-template-columns:1fr}
   .login-right{min-height:320px;order:-1}
 }
+
+/* ---------- workspace, notifications, roles, audit & monitoring ---------- */
+[hidden]{display:none !important}
+.workspace-name{display:block;margin-top:7px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:9px;letter-spacing:.07em;text-transform:uppercase;color:#b9b3a8;font-weight:600;padding:4px 9px;border:1px solid rgba(255,255,255,.14);border-radius:999px}
+.login-switch{display:block;width:100%;margin-top:14px;background:none;border:0;color:#9a3e06;font-size:12.5px;font-weight:600;text-align:center;cursor:pointer;padding:6px}
+.login-switch:hover{text-decoration:underline}
+.topbar-right{position:relative}
+.notif-btn{position:relative}
+.notif-btn.active{color:var(--text);background:#eef0f4}
+.notif-count{position:absolute;top:-3px;right:-3px;min-width:18px;height:18px;padding:0 5px;display:grid;place-items:center;border-radius:999px;background:var(--brand);color:#fff;font-size:10px;font-weight:700;border:2px solid #fff;line-height:1}
+.notif-panel{position:absolute;top:calc(100% + 8px);right:0;width:370px;max-width:calc(100vw - 32px);background:#fff;border:1px solid var(--line);border-radius:18px;box-shadow:0 22px 60px rgba(17,17,16,.2);z-index:90;overflow:hidden;text-align:left}
+.notif-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px 10px;border-bottom:1px solid var(--line)}
+.notif-head b{display:block;font-size:13.5px;font-weight:700}
+.notif-head span{display:block;font-size:11px;color:var(--muted);margin-top:2px}
+.notif-list{max-height:360px;overflow-y:auto;padding:6px}
+.notif-item{display:flex;gap:10px;width:100%;text-align:left;background:none;border:0;border-radius:12px;padding:10px;cursor:pointer;transition:background .15s}
+.notif-item:hover{background:var(--surface-2)}
+.notif-item.unread{background:#fff7f0}
+.notif-kind{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;background:var(--surface-2);color:var(--muted);flex:none}
+.notif-item.unread .notif-kind{background:#ffe3cf;color:#9a3e06}
+.notif-item.notif-error .notif-kind{background:#fde3e0;color:#b23b2e}
+.notif-main{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.notif-main b{font-size:12.5px;font-weight:600;color:var(--text);line-height:1.35}
+.notif-main span{font-size:11.5px;color:var(--muted);line-height:1.4}
+.notif-main small{font-size:10px;color:var(--muted-2);margin-top:2px}
+.notif-empty{padding:28px 18px;text-align:center;font-size:12px;color:var(--muted);line-height:1.5}
+.notif-foot{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;padding:10px 12px;border-top:1px solid var(--line);background:#faf9f6}
+.notif-foot .btn{flex:1;justify-content:center;min-width:130px}
+.readonly-banner{display:flex;align-items:center;gap:10px;margin-bottom:16px;padding:11px 14px;border-radius:14px;background:#fff7f0;border:1px solid #f6d7bd;color:#8a4a17;font-size:12.5px;font-weight:500}
+.check-field{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:500;color:var(--text);cursor:pointer;padding:4px 0}
+.check-field input{width:17px;height:17px;accent-color:var(--brand)}
+.monitor-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;margin-bottom:18px}
+.monitor-stat{padding:16px;display:flex;flex-direction:column;gap:5px;min-width:0}
+.monitor-stat b{font-size:20px;letter-spacing:-.03em;display:flex;align-items:center;gap:7px}
+.monitor-stat b.ok{color:#25704c}
+.monitor-stat b.bad{color:#b23b2e}
+.monitor-stat b i{width:9px;height:9px;border-radius:50%;background:currentColor;display:inline-block}
+.monitor-label{font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.monitor-stat small{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.health-bars{display:flex;align-items:flex-end;gap:3px;height:54px;padding:8px 10px;border-radius:12px;background:var(--surface-2);margin-bottom:14px;overflow:hidden}
+.health-bar{flex:1;min-width:4px;max-width:12px;border-radius:3px;background:#a8d8b8;height:100%}
+.health-bar.bad{background:#f08b7d}
+.monitor-url{display:flex;flex-direction:column;gap:5px;padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.monitor-url span{font-size:11px;font-weight:600;color:var(--muted)}
+.monitor-url code{font-size:11.5px;color:var(--text);word-break:break-all;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.team-role-badge{margin-left:6px;font-size:10px;font-weight:600;color:var(--muted);background:var(--surface-2);padding:2px 7px;border-radius:999px;vertical-align:middle}
+@media (max-width:1100px){.monitor-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:720px){.monitor-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.notif-panel{position:fixed;top:70px;left:12px;right:12px;width:auto}.workspace-name{display:none}}

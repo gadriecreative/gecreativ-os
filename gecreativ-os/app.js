@@ -647,10 +647,19 @@ const NAV = [
   ]},
   { section: 'Studio', items: [
     { route: 'tim', label: 'Tim', icon: 'briefcase' },
+    { route: 'audit', label: 'Audit log', icon: 'shield', perm: 'viewAudit' },
+    { route: 'monitor', label: 'Pemantauan', icon: 'activity', perm: 'viewMonitor' },
     { route: 'pengaturan', label: 'Pengaturan', icon: 'settings' }
   ]}
 ];
-const ROUTES = ['dashboard', 'crm', 'klien', 'proyek', 'studio', 'penawaran', 'keuangan', 'laporan', 'tim', 'pengaturan'];
+const ROLE_LABELS = { ceo: 'CEO', manager: 'Manajer', finance: 'Keuangan', employee: 'Anggota' };
+const ROLE_HINTS = {
+  ceo: 'Akses penuh: operasional, keuangan, tim, integrasi, dan pemantauan.',
+  manager: 'Operasional dan keuangan, laporan, serta audit log. Tidak dapat mengelola akun atau reset data.',
+  finance: 'Hanya dapat mengubah invoice dan pengeluaran, serta mengekspor laporan. Data lain hanya dilihat.',
+  employee: 'Hanya dapat mengubah data operasional. Data keuangan hanya dilihat.'
+};
+const ROUTES = ['dashboard', 'crm', 'klien', 'proyek', 'studio', 'penawaran', 'keuangan', 'laporan', 'tim', 'audit', 'monitor', 'pengaturan'];
 const LEGACY_ROUTES = { tugas: ['studio', 'papan'], kalender: ['studio', 'kalender'] };
 const CATEGORIES = ['Brand Identity', 'Kampanye', 'Media Sosial', 'Website', 'Video', 'Desain Grafis', 'Lainnya'];
 const CAT_ICON = {
@@ -765,7 +774,10 @@ const ICONS = {
   layers: '<path d="M12 2l10 5-10 5L2 7z"/><path d="M2 12l10 5 10-5M2 17l10 5 10-5"/>',
   receipt: '<path d="M5 3v18l2-1.5L9 21l2-1.5L13 21l2-1.5L17 21l2-1.5V3l-2 1.5L15 3l-2 1.5L11 3 9 4.5 7 3z"/><path d="M9 8h6M9 12h6M9 16h4"/>',
   repeat: '<path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
-  target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>'
+  target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+  bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
+  activity: '<path d="M3 12h4l2 7 4-14 2 7h6"/>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>'
 };
 function icon(name, size = 18, cls = '') {
   return `<svg class="ic ${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ICONS.target}</svg>`;
@@ -962,7 +974,8 @@ function seedData() {
 
   return {
     version: DATA_VERSION, profile: { name: 'Raka Pratama', role: 'Studio Lead', studio: 'GECREATIV', avatarId: DEFAULT_AVATAR_ID, photo: '' },
-    team, clients, projects, tasks, invoices, expenses, events, leads, offers
+    team, clients, projects, tasks, invoices, expenses, events, leads, offers,
+    reminders: { enabled: true, daysBefore: 3 }
   };
 }
 
@@ -1027,6 +1040,7 @@ async function loadServerState() {
       api.version = body.version || 0;
     }
     render();
+    startNotificationPolling();
   } catch (err) {
     showToast(tr('Gagal memuat data dari server.'), 'error');
     state = load();
@@ -1087,13 +1101,129 @@ async function handleLogin(form) {
     if (errEl) errEl.textContent = tr('Tidak dapat terhubung ke server.');
   }
 }
+async function handleRegister(form) {
+  const fd = new FormData(form);
+  const payload = {
+    studioName: String(fd.get('studioName') || '').trim(),
+    name: String(fd.get('name') || '').trim(),
+    email: String(fd.get('email') || '').trim(),
+    password: String(fd.get('password') || '')
+  };
+  const errEl = document.getElementById('register-error');
+  if (errEl) errEl.textContent = '';
+  try {
+    const res = await fetch('/api/auth/register', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) { if (errEl) errEl.textContent = body.error || tr('Pendaftaran gagal.'); return; }
+    api.token = body.accessToken;
+    api.user = body.user;
+    await loadServerState();
+    showToast(tr('Ruang kerja berhasil dibuat.'));
+  } catch (err) {
+    if (errEl) errEl.textContent = tr('Tidak dapat terhubung ke server.');
+  }
+}
 async function logout() {
   try { await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }); } catch (err) { /* noop */ }
+  if (notifyState.timer) { clearInterval(notifyState.timer); notifyState.timer = null; }
   api.token = null;
   api.user = null;
   api.version = 0;
+  notifyState.open = false; notifyState.items = []; notifyState.unread = 0; notifyState.initialized = false;
+  ui.notifPanel = false; ui.authMode = 'login';
   state = load();
   renderLogin();
+}
+
+/* ---------- notifications ---------- */
+async function loadNotifications(silent) {
+  if (!api.enabled || !api.user || !api.token) return;
+  try {
+    const res = await apiRequest('/api/notifications');
+    if (!res.ok) return;
+    const body = await res.json();
+    notifyState.items = Array.isArray(body.notifications) ? body.notifications : [];
+    notifyState.unread = Number(body.unread) || 0;
+    notifyState.loading = false;
+    notifyState.initialized = true;
+    if (ui.notifPanel) render();
+    else updateNotificationBadge();
+    announceNotifications();
+  } catch (err) { notifyState.loading = false; }
+}
+function startNotificationPolling() {
+  if (notifyState.timer) clearInterval(notifyState.timer);
+  notifyState.initialized = false;
+  loadNotifications(true);
+  notifyState.timer = setInterval(() => loadNotifications(true), 60000);
+}
+function updateNotificationBadge() {
+  const btn = document.querySelector('[data-action="toggle-notifications"]');
+  if (!btn) return;
+  let badge = btn.querySelector('.notif-count');
+  if (notifyState.unread > 0) {
+    if (!badge) { badge = document.createElement('span'); badge.className = 'notif-count'; btn.appendChild(badge); }
+    badge.textContent = notifyState.unread > 9 ? '9+' : String(notifyState.unread);
+  } else if (badge) badge.remove();
+}
+function announceNotifications() {
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+  const seen = notifyState.seenIds || (notifyState.seenIds = new Set());
+  const firstRun = !notifyState.announcedOnce;
+  notifyState.announcedOnce = true;
+  for (const n of notifyState.items) {
+    if (n.read || seen.has(n.id)) continue;
+    seen.add(n.id);
+    if (firstRun) continue;
+    try { new Notification(n.title, { body: n.body, tag: n.id }); } catch (err) { /* noop */ }
+  }
+}
+async function toggleNotifications() {
+  ui.notifPanel = !ui.notifPanel;
+  notifyState.open = ui.notifPanel;
+  if (ui.notifPanel) {
+    notifyState.loading = true;
+    render();
+    await loadNotifications(false);
+  } else render();
+}
+async function readNotification(id) {
+  if (!id) return;
+  try { await apiRequest(`/api/notifications/${encodeURIComponent(id)}/read`, { method: 'POST' }); } catch (err) { /* noop */ }
+  notifyState.items.forEach(n => { if (n.id === id) n.read = true; });
+  notifyState.unread = notifyState.items.filter(n => !n.read).length;
+}
+async function openNotification(id, link) {
+  await readNotification(id);
+  ui.notifPanel = false; notifyState.open = false;
+  if (link && link.startsWith('/#')) location.hash = link.slice(2);
+  render();
+  await loadNotifications(true);
+}
+async function markAllNotificationsRead() {
+  try { await apiRequest('/api/notifications/read-all', { method: 'POST' }); } catch (err) { /* noop */ }
+  notifyState.items.forEach(n => { n.read = true; });
+  notifyState.unread = 0;
+  render();
+}
+async function runRemindersNow() {
+  if (!can('manageReminders')) { showToast(tr('Peran Anda tidak memiliki akses untuk aksi ini.'), 'error'); return; }
+  try {
+    const res = await apiRequest('/api/notifications/run', { method: 'POST' });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) { showToast(body.error || tr('Gagal menjalankan pengingat.'), 'error'); return; }
+    showToast(tr('Pengingat selesai dijalankan. {n} pengingat baru.', { n: body.created || 0 }));
+    await loadNotifications(true);
+    render();
+  } catch (err) { showToast(tr('Koneksi ke server gagal.'), 'error'); }
+}
+async function enableBrowserNotifications() {
+  if (typeof Notification === 'undefined') { showToast(tr('Browser ini tidak mendukung notifikasi.'), 'error'); return; }
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm === 'granted') showToast(tr('Notifikasi browser diaktifkan.'));
+    else showToast(tr('Izin notifikasi browser ditolak.'), 'error');
+  } catch (err) { showToast(tr('Gagal meminta izin notifikasi.'), 'error'); }
 }
 async function changePassword(fd) {
   const currentPassword = String(fd.get('currentPassword') || '');
@@ -1224,19 +1354,28 @@ function renderLogin() {
             <span class="login-brandname">Geflow<span class="login-branddot">.</span></span>
             <span class="login-brandsub">created by gecreativ</span>
           </div>
-          <h1 class="login-title">${esc(tr('Login to your account'))}</h1>
-          <p class="login-note">${esc(tr('Gunakan akun yang diberikan oleh CEO.'))}</p>
-          <button type="button" class="login-google" id="google-login-btn">
+          <h1 class="login-title">${esc(tr(ui.authMode === 'register' ? 'Buat ruang kerja baru' : 'Login to your account'))}</h1>
+          <p class="login-note">${esc(tr(ui.authMode === 'register' ? 'Isi data studio. Anda menjadi CEO pertama dan bisa mengundang tim setelah masuk.' : 'Gunakan akun yang diberikan oleh CEO.'))}</p>
+          <button type="button" class="login-google" id="google-login-btn"${ui.authMode === 'register' ? ' hidden' : ''}>
             <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
             ${esc(tr('Continue with Google'))}
           </button>
-          <div class="login-divider"><span>${esc(tr('atau'))}</span></div>
-          <form id="login-form" class="login-form">
+          <div class="login-divider"${ui.authMode === 'register' ? ' hidden' : ''}><span>${esc(tr('atau'))}</span></div>
+          <form id="login-form" class="login-form"${ui.authMode === 'register' ? ' hidden' : ''}>
             <label>${esc(tr('Email'))}<input class="input" name="email" type="email" required autocomplete="username" placeholder="nama@gecreativ.id" /></label>
             <label>${esc(tr('Kata sandi'))}<input class="input" name="password" type="password" required autocomplete="current-password" placeholder="••••••••" /></label>
             <div id="login-error" class="login-error" role="alert"></div>
             <button type="submit" class="btn btn-primary login-submit">${esc(tr('Masuk'))}</button>
           </form>
+          <form id="register-form" class="login-form"${ui.authMode === 'register' ? '' : ' hidden'}>
+            <label>${esc(tr('Nama studio'))}<input class="input" name="studioName" type="text" required placeholder="${esc(tr('Contoh: Studio Kreatif Anda'))}" /></label>
+            <label>${esc(tr('Nama lengkap'))}<input class="input" name="name" type="text" required autocomplete="name" placeholder="${esc(tr('Contoh: Nama Anda'))}" /></label>
+            <label>${esc(tr('Email'))}<input class="input" name="email" type="email" required autocomplete="username" placeholder="nama@studio.id" /></label>
+            <label>${esc(tr('Kata sandi'))}<input class="input" name="password" type="password" required minlength="6" autocomplete="new-password" placeholder="${esc(tr('Minimal 6 karakter'))}" /></label>
+            <div id="register-error" class="login-error" role="alert"></div>
+            <button type="submit" class="btn btn-primary login-submit">${esc(tr('Buat ruang kerja'))}</button>
+          </form>
+          <button type="button" class="login-switch" data-action="toggle-auth-mode">${esc(tr(ui.authMode === 'register' ? 'Sudah punya akun? Masuk' : 'Belum punya ruang kerja? Daftarkan studio'))}</button>
         </div>
         <div class="login-right">
           <div class="login-right-mid">
@@ -1313,6 +1452,13 @@ function load() {
 }
 let state = load();
 const api = { enabled: false, token: null, user: null, version: 0, timer: null, saving: false };
+const notifyState = { open: false, items: [], unread: 0, loading: false, initialized: false, timer: null };
+function can(perm) {
+  if (!api.enabled || !api.user) return true;
+  if (api.user.permissions) return Boolean(api.user.permissions[perm]);
+  return api.user.systemRole === 'ceo';
+}
+function roleLabel(role) { return tr(ROLE_LABELS[role] || role || 'Anggota'); }
 let pendingAfterRoute = null;
 let dragTaskId = null;
 let dragPlaceholder = null;
@@ -1338,6 +1484,10 @@ const ui = {
   selectedDate: todayISO(),
   drawer: null, modal: null,
   sidebarOpen: false, searchOpen: false, searchQuery: '',
+  authMode: 'login',
+  auditFilter: 'semua',
+  monitorData: null, monitorLoading: false, auditData: null, auditLoading: false,
+  notifPanel: false,
   chartRange: 6
 };
 
@@ -1609,10 +1759,13 @@ function renderShell() {
   const pct = totalTasks ? Math.round(doneTasks / totalTasks * 100) : 0;
   const hasOverdue = overdueInvoices().length > 0;
 
-  const nav = NAV.map(group => `
+  const nav = NAV.map(group => {
+    const items = group.items.filter(item => !item.perm || can(item.perm));
+    if (!items.length) return '';
+    return `
     <div class="nav-group">
       <div class="nav-label">${esc(tr(group.section))}</div>
-      ${group.items.map(item => {
+      ${items.map(item => {
         const isActive = ui.route === item.route;
         let badge = '';
         if (item.badge === 'projects') { const n = active.length; if (n) badge = `<span class="nav-badge">${n}</span>`; }
@@ -1624,7 +1777,8 @@ function renderShell() {
           <span class="nav-ic">${icon(item.icon, 19)}</span><span class="nav-text">${esc(tr(item.label))}</span>${badge}
         </a>`;
       }).join('')}
-    </div>`).join('');
+    </div>`;
+  }).join('');
 
   const sidebar = `
     <input id="import-file" type="file" accept=".json,application/json" hidden />
@@ -1632,6 +1786,7 @@ function renderShell() {
       <a class="brand" href="#/dashboard" aria-label="Geflow. by gecreativ">
         <span class="brand-name">Geflow<span class="brand-dot">.</span></span>
         <span class="brand-sub">created by gecreativ</span>
+        <span class="workspace-name">${esc((api.user && api.user.workspaceName) || p.studio || 'GECREATIV')}</span>
       </a>
       <nav>${nav}</nav>
       <div class="sidebar-spacer"></div>
@@ -1657,6 +1812,33 @@ function renderShell() {
   </div>`;
 }
 
+function renderNotificationPanel() {
+  const items = notifyState.items || [];
+  const list = notifyState.loading && !items.length
+    ? `<div class="notif-empty">${esc(tr('Memuat notifikasi...'))}</div>`
+    : (items.length ? items.map(n => `
+      <button type="button" class="notif-item${n.read ? '' : ' unread'} notif-${esc(n.kind)}" data-action="notif-open" data-id="${esc(n.id)}" data-link="${esc(n.link || '')}">
+        <span class="notif-kind">${icon(n.kind === 'invoice' ? 'receipt' : n.kind === 'task' ? 'tasks' : n.kind === 'error' ? 'alert' : 'bell', 15)}</span>
+        <span class="notif-main"><b>${esc(n.title)}</b><span>${esc(n.body)}</span><small>${esc(fmtDateTime(n.createdAt))}</small></span>
+      </button>`).join('') : `<div class="notif-empty">${esc(tr('Belum ada notifikasi. Pengingat tagihan dan tenggat tugas muncul di sini.'))}</div>`);
+  return `<div class="notif-panel" role="dialog" aria-label="${esc(tr('Notifikasi'))}">
+    <div class="notif-head"><div><b>${esc(tr('Notifikasi'))}</b><span>${notifyState.unread ? esc(tr('{n} belum dibaca', { n: notifyState.unread })) : esc(tr('Semua sudah dibaca'))}</span></div>
+      <button type="button" class="icon-btn sm" data-action="toggle-notifications" aria-label="${esc(tr('Tutup notifikasi'))}">${icon('x', 14)}</button></div>
+    <div class="notif-list">${list}</div>
+    <div class="notif-foot">
+      <button type="button" class="btn btn-ghost btn-sm" data-action="notif-read-all"${items.some(n => !n.read) ? '' : ' disabled'}>${icon('check', 14)} ${esc(tr('Tandai semua dibaca'))}</button>
+      ${can('manageReminders') ? `<button type="button" class="btn btn-ghost btn-sm" data-action="run-reminders">${icon('repeat', 14)} ${esc(tr('Jalankan pengingat'))}</button>` : ''}
+    </div>
+  </div>`;
+}
+function fmtDateTime(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const now = new Date();
+  const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  if (sameDay) return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]} ${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 function renderTopbar() {
   const addItem = (modal, ic, label) => `<button type="button" data-action="open-modal" data-modal="${modal}"><span class="add-menu-ic">${icon(ic, 15)}</span>${label}</button>`;
   return `
@@ -1670,22 +1852,26 @@ function renderTopbar() {
       </div>
     </div>
     <div class="topbar-right">
+      <button type="button" class="icon-btn notif-btn${ui.notifPanel ? ' active' : ''}" data-action="toggle-notifications" aria-label="${esc(tr('Notifikasi'))}" aria-expanded="${ui.notifPanel}">
+        ${icon('bell', 18)}${notifyState.unread > 0 ? `<span class="notif-count">${notifyState.unread > 9 ? '9+' : notifyState.unread}</span>` : ''}
+      </button>
       <div class="lang-switch" role="group" aria-label="${esc(tr('Bahasa'))}">
         <button type="button" class="${lang === 'id' ? 'active' : ''}" data-action="set-lang" data-value="id" aria-pressed="${lang === 'id'}" title="Bahasa Indonesia">ID</button>
         <button type="button" class="${lang === 'en' ? 'active' : ''}" data-action="set-lang" data-value="en" aria-pressed="${lang === 'en'}" title="English">EN</button>
       </div>
       <div class="today-chip">${icon('calendar', 15)}<span>${fmtMedium(todayISO())}</span></div>
+      ${ui.notifPanel ? renderNotificationPanel() : ''}
       <div class="add-wrap">
         <button type="button" class="btn btn-primary btn-sm" data-action="toggle-add-menu" aria-haspopup="true" aria-expanded="false">${icon('plus', 16)}<span class="btn-add-label">${esc(tr('Tambah'))}</span></button>
         <div class="add-menu" id="add-menu" hidden>
-          ${addItem('lead', 'target', esc(tr('Lead baru')))}
-          ${addItem('client', 'users', esc(tr('Klien baru')))}
-          ${addItem('project', 'folder', esc(tr('Proyek baru')))}
-          ${addItem('offer', 'fileText', esc(tr('Penawaran baru')))}
-          ${addItem('invoice', 'receipt', esc(tr('Invoice baru')))}
-          ${addItem('expense', 'wallet', esc(tr('Pengeluaran baru')))}
-          ${addItem('task', 'tasks', esc(tr('Tugas baru')))}
-          ${addItem('event', 'calendar', esc(tr('Jadwal baru')))}
+          ${can('manageOperations') ? addItem('lead', 'target', esc(tr('Lead baru'))) : ''}
+          ${can('manageOperations') ? addItem('client', 'users', esc(tr('Klien baru'))) : ''}
+          ${can('manageOperations') ? addItem('project', 'folder', esc(tr('Proyek baru'))) : ''}
+          ${can('manageOperations') ? addItem('offer', 'fileText', esc(tr('Penawaran baru'))) : ''}
+          ${can('manageFinance') ? addItem('invoice', 'receipt', esc(tr('Invoice baru'))) : ''}
+          ${can('manageFinance') ? addItem('expense', 'wallet', esc(tr('Pengeluaran baru'))) : ''}
+          ${can('manageOperations') ? addItem('task', 'tasks', esc(tr('Tugas baru'))) : ''}
+          ${can('manageOperations') ? addItem('event', 'calendar', esc(tr('Jadwal baru'))) : ''}
         </div>
       </div>
     </div>`;
@@ -1745,21 +1931,30 @@ const HEADINGS = {
   reports: { id: ['Laporan', 'studio.'], en: ['Studio', 'reports.'] },
   settings: { id: ['Pengaturan', 'studio.'], en: ['Studio', 'settings.'] },
   tasks: { id: ['Papan', 'tugas.'], en: ['Task', 'board.'] },
-  calendar: { id: ['Kalender', 'kerja.'], en: ['Work', 'calendar.'] }
+  calendar: { id: ['Kalender', 'kerja.'], en: ['Work', 'calendar.'] },
+  audit: { id: ['Audit', 'log.'], en: ['Audit', 'log.'] },
+  monitor: { id: ['Pemantauan', 'server.'], en: ['Server', 'monitoring.'] }
 };
 function heading(key) { const h = HEADINGS[key][lang]; return `${h[0]} <em>${h[1]}</em>`; }
 
 /* ---------- page router ---------- */
+function readonlyBanner(perm, message) {
+  if (can(perm)) return '';
+  return `<div class="readonly-banner" role="status">${icon('shield', 15)}<span>${esc(tr(message))}</span></div>`;
+}
 function renderPage() {
+  if ((ui.route === 'audit' && !can('viewAudit')) || (ui.route === 'monitor' && !can('viewMonitor'))) return renderDashboardPage();
   switch (ui.route) {
-    case 'crm': return renderCrmPage();
-    case 'klien': return renderClientsPage();
-    case 'proyek': return renderProjectsPage();
-    case 'studio': return renderStudioPage();
-    case 'penawaran': return renderOffersPage();
-    case 'keuangan': return renderFinancePage();
+    case 'crm': return readonlyBanner('manageOperations', 'Peran Anda hanya dapat melihat data operasional.') + renderCrmPage();
+    case 'klien': return readonlyBanner('manageOperations', 'Peran Anda hanya dapat melihat data operasional.') + renderClientsPage();
+    case 'proyek': return readonlyBanner('manageOperations', 'Peran Anda hanya dapat melihat data operasional.') + renderProjectsPage();
+    case 'studio': return readonlyBanner('manageOperations', 'Peran Anda hanya dapat melihat data operasional.') + renderStudioPage();
+    case 'penawaran': return readonlyBanner('manageOperations', 'Peran Anda hanya dapat melihat data operasional.') + renderOffersPage();
+    case 'keuangan': return readonlyBanner('manageFinance', 'Peran Anda hanya dapat melihat data keuangan.') + renderFinancePage();
     case 'laporan': return renderReportsPage();
-    case 'tim': return renderTeamPage();
+    case 'tim': return readonlyBanner('manageUsers', 'Hanya CEO yang dapat mengelola anggota tim.') + renderTeamPage();
+    case 'audit': return renderAuditPage();
+    case 'monitor': return renderMonitorPage();
     case 'pengaturan': return renderSettingsPage();
     default: return renderDashboardPage();
   }
@@ -2370,10 +2565,11 @@ function renderFinancePage() {
         <p class="lead">${esc(tr('Pantau pemasukan, piutang, dan pengeluaran. Tandai invoice lunas untuk memperbarui arus kas secara otomatis.'))}</p>
       </div>
       <div class="head-actions">
-        <button type="button" class="btn btn-ghost" data-action="export-invoices-csv">${icon('download', 15)} CSV</button>
-        <button type="button" class="btn btn-ghost" data-action="export-invoices-pdf">${icon('fileText', 15)} PDF</button>
-        <button type="button" class="btn btn-ghost" data-action="open-modal" data-modal="expense">${icon('wallet', 16)} ${esc(tr('Pengeluaran'))}</button>
-        <button type="button" class="btn btn-primary" data-action="open-modal" data-modal="invoice">${icon('plus', 16)} ${esc(tr('Invoice baru'))}</button>
+        ${can('exportReports') ? `<button type="button" class="btn btn-ghost" data-action="export-invoices-csv">${icon('download', 15)} CSV</button>
+        <button type="button" class="btn btn-ghost" data-action="export-invoices-xlsx">${icon('download', 15)} Excel</button>
+        <button type="button" class="btn btn-ghost" data-action="export-invoices-pdf">${icon('fileText', 15)} PDF</button>` : ''}
+        ${can('manageFinance') ? `<button type="button" class="btn btn-ghost" data-action="open-modal" data-modal="expense">${icon('wallet', 16)} ${esc(tr('Pengeluaran'))}</button>
+        <button type="button" class="btn btn-primary" data-action="open-modal" data-modal="invoice">${icon('plus', 16)} ${esc(tr('Invoice baru'))}</button>` : ''}
       </div>
     </div>
     <div class="kpi-grid">
@@ -2659,7 +2855,7 @@ function renderTeamPage() {
         <p class="lead">${esc(tr('Lihat siapa yang memegang tugas dan proyek aktif. Klik kartu anggota untuk membuka detail beban kerja dan daftar tugasnya.'))}</p>
         <div class="clients-summary"><span><b>${team.length}</b> ${esc(tr('anggota'))}</span><i></i><span><b>${busy}</b> ${esc(tr('sedang pegang tugas'))}</span></div>
       </div>
-      <div class="head-actions"><button type="button" class="btn btn-primary" data-action="open-modal" data-modal="team">${icon('plus', 16)} ${esc(tr('Anggota baru'))}</button></div>
+      ${can('manageUsers') ? `<div class="head-actions"><button type="button" class="btn btn-primary" data-action="open-modal" data-modal="team">${icon('plus', 16)} ${esc(tr('Anggota baru'))}</button></div>` : ''}
     </div>
     ${team.length ? `<div class="team-grid">${cards}</div>` : `<div class="card"><div class="empty"><span class="empty-ic">${icon('briefcase', 20)}</span><h4>${esc(tr('Belum ada anggota tim'))}</h4><p>${esc(tr('Tambahkan anggota agar tugas dan proyek bisa ditugaskan.'))}</p></div></div>`}
   `;
@@ -2887,8 +3083,9 @@ function renderReportsPage() {
         <p class="lead">${esc(tr('Ringkasan lintas modul: keuangan, pipeline leads, penawaran, beban tim, dan status proyek dihitung otomatis dari data yang sama.'))}</p>
       </div>
       <div class="head-actions">
-        <button type="button" class="btn btn-ghost" data-action="export-report-csv">${icon('download', 15)} CSV</button>
-        <button type="button" class="btn btn-ghost" data-action="export-report-pdf">${icon('fileText', 15)} PDF</button>
+        ${can('exportReports') ? `<button type="button" class="btn btn-ghost" data-action="export-report-csv">${icon('download', 15)} CSV</button>
+        <button type="button" class="btn btn-ghost" data-action="export-report-xlsx">${icon('download', 15)} Excel</button>
+        <button type="button" class="btn btn-ghost" data-action="export-report-pdf">${icon('fileText', 15)} PDF</button>` : `<span class="form-note">${esc(tr('Ekspor laporan hanya untuk CEO, Manajer, dan Keuangan.'))}</span>`}
       </div>
     </div>
     <div class="hero-grid">${portfolio}${assets}</div>
@@ -3009,6 +3206,147 @@ async function uploadToGoogleDrive(file, projectId) {
   reader.readAsDataURL(file);
 }
 
+/* ---------- audit log page ---------- */
+const AUDIT_FILTERS = [['semua', 'Semua'], ['auth', 'Login'], ['state', 'Data'], ['user', 'Tim'], ['data', 'Reset/Impor'], ['integration', 'Integrasi'], ['report', 'Ekspor'], ['reminders', 'Pengingat']];
+function auditTone(action) {
+  if (String(action || '').startsWith('auth')) return 'blue';
+  if (String(action || '').startsWith('user')) return 'gold';
+  if (String(action || '').startsWith('data')) return 'red';
+  if (String(action || '').startsWith('integration')) return 'green';
+  return 'muted';
+}
+function auditLabel(action) {
+  const map = {
+    'auth.login': 'Masuk', 'auth.logout': 'Keluar', 'auth.password': 'Ubah kata sandi', 'auth.register': 'Pendaftaran',
+    'workspace.create': 'Buat ruang kerja', 'state.update': 'Ubah data', 'data.reset': 'Reset data', 'data.import': 'Impor data',
+    'data.export': 'Ekspor cadangan', 'report.export': 'Ekspor laporan', 'user.create': 'Tambah anggota', 'user.update': 'Ubah anggota',
+    'user.update_self': 'Ubah profil', 'user.delete': 'Hapus anggota', 'integration.connect': 'Hubungkan integrasi',
+    'integration.disconnect': 'Putus integrasi', 'integration.config': 'Pengaturan integrasi', 'reminders.run': 'Jalankan pengingat'
+  };
+  return map[action] || action || '-';
+}
+async function loadAuditData() {
+  ui.auditLoading = true;
+  try {
+    const filter = ui.auditFilter && ui.auditFilter !== 'semua' ? `?action=${encodeURIComponent(ui.auditFilter)}` : '';
+    const res = await apiRequest('/api/audit' + filter);
+    if (res.ok) { const body = await res.json(); ui.auditData = body.logs || []; }
+  } catch (err) { /* noop */ }
+  ui.auditLoading = false;
+  render();
+}
+async function exportAuditCSV() {
+  if (!guardPermission('viewAudit')) return;
+  try {
+    const res = await apiRequest('/api/audit/export');
+    if (!res.ok) { showToast(tr('Gagal mengekspor audit log.'), 'error'); return; }
+    const blob = await res.blob();
+    downloadBlob(blob, `audit-log-${todayISO()}.csv`);
+    showToast(tr('Audit log berhasil diekspor.'));
+  } catch (err) { showToast(tr('Koneksi ke server gagal.'), 'error'); }
+}
+function renderAuditPage() {
+  if (!ui.auditData && !ui.auditLoading) loadAuditData();
+  const logs = ui.auditData || [];
+  const chips = AUDIT_FILTERS.map(([key, label]) => `<button type="button" class="chip${ui.auditFilter === key ? ' active' : ''}" data-action="set-audit-filter" data-value="${key}">${esc(tr(label))}</button>`).join('');
+  const rows = logs.map(l => `<tr>
+    <td><div class="cell-date">${esc(fmtDateTime(l.createdAt))}</div></td>
+    <td><div class="cell-client">${esc(l.userName || '-')}</div>${l.ip ? `<div class="cell-project">${esc(l.ip)}</div>` : ''}</td>
+    <td>${pill(auditLabel(l.action), auditTone(l.action), false)}</td>
+    <td>${esc(l.summary || '-')}</td>
+  </tr>`).join('');
+  return `
+    <div class="page-head">
+      <div>
+        <span class="eyebrow">${esc(tr('Keamanan'))}</span>
+        <h1>${heading('audit')}</h1>
+        <p class="lead">${esc(tr('Catatan siapa mengubah data apa di ruang kerja ini. Hanya CEO dan Manajer yang dapat melihatnya.'))}</p>
+      </div>
+      <div class="head-actions">
+        <button type="button" class="btn btn-ghost" data-action="refresh-audit">${icon('repeat', 15)} ${esc(tr('Segarkan'))}</button>
+        <button type="button" class="btn btn-ghost" data-action="export-audit">${icon('download', 15)} CSV</button>
+      </div>
+    </div>
+    <div class="chip-row" style="margin-bottom:14px">${chips}</div>
+    <section class="card">
+      ${ui.auditLoading && !logs.length ? `<div class="empty"><p>${esc(tr('Memuat audit log...'))}</p></div>` : logs.length ? `<div class="table-wrap"><table class="inv-table"><thead><tr><th>${esc(tr('Waktu'))}</th><th>${esc(tr('Pengguna'))}</th><th>${esc(tr('Aksi'))}</th><th>${esc(tr('Ringkasan'))}</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="empty"><span class="empty-ic">${icon('shield', 20)}</span><h4>${esc(tr('Belum ada catatan audit'))}</h4><p>${esc(tr('Aktivitas login, perubahan data, dan pengelolaan tim akan muncul di sini.'))}</p></div>`}
+    </section>`;
+}
+
+/* ---------- monitoring page ---------- */
+async function loadMonitorData() {
+  ui.monitorLoading = true;
+  try {
+    const res = await apiRequest('/api/monitor');
+    if (res.ok) ui.monitorData = await res.json();
+  } catch (err) { /* noop */ }
+  ui.monitorLoading = false;
+  render();
+}
+function formatDuration(seconds) {
+  let s = Math.max(0, Math.floor(Number(seconds) || 0));
+  const d = Math.floor(s / 86400); s -= d * 86400;
+  const h = Math.floor(s / 3600); s -= h * 3600;
+  const m = Math.floor(s / 60); s -= m * 60;
+  if (d) return `${d}h ${h}j ${m}m`;
+  if (h) return `${h}j ${m}m`;
+  if (m) return `${m}m ${s}d`;
+  return `${s}d`;
+}
+function formatBytes(n) {
+  const v = Number(n) || 0;
+  if (v >= 1024 * 1024) return `${(v / 1024 / 1024).toFixed(1)} MB`;
+  if (v >= 1024) return `${(v / 1024).toFixed(1)} KB`;
+  return `${v} B`;
+}
+function renderMonitorPage() {
+  if (!ui.monitorData && !ui.monitorLoading) loadMonitorData();
+  const m = ui.monitorData;
+  if (!m) return `<div class="page-head"><div><span class="eyebrow">${esc(tr('Pemantauan'))}</span><h1>${heading('monitor')}</h1><p class="lead">${esc(tr('Memuat status server...'))}</p></div></div><section class="card"><div class="empty"><p>${esc(tr('Memuat data pemantauan...'))}</p></div></section>`;
+  const online = m.status === 'online';
+  const checks = m.healthChecks || [];
+  const errs = m.errors || [];
+  const bars = checks.slice().reverse().map(c => `<span class="health-bar${c.ok ? ' ok' : ' bad'}" title="${esc(fmtDateTime(c.checkedAt))} · ${c.latencyMs} ms"></span>`).join('');
+  const errorRows = errs.map(e => `<tr>
+    <td><div class="cell-date">${esc(fmtDateTime(e.createdAt))}</div></td>
+    <td>${pill(e.source === 'client' ? 'Browser' : 'Server', e.source === 'client' ? 'gold' : 'red', false)}</td>
+    <td>${esc(e.method || '')}</td>
+    <td><div class="cell-client">${esc(e.path || '-')}</div><div class="cell-project">${esc(e.message || '')}</div></td>
+  </tr>`).join('');
+  return `
+    <div class="page-head">
+      <div>
+        <span class="eyebrow">${esc(tr('Kesehatan sistem'))}</span>
+        <h1>${heading('monitor')}</h1>
+        <p class="lead">${esc(tr('Pantau status server, riwayat pemeriksaan kesehatan, dan kesalahan terbaru. Kesalahan baru juga masuk ke lonceng notifikasi CEO.'))}</p>
+      </div>
+      <div class="head-actions"><button type="button" class="btn btn-ghost" data-action="refresh-monitor">${icon('repeat', 15)} ${esc(tr('Segarkan'))}</button></div>
+    </div>
+    <div class="monitor-grid">
+      <div class="card monitor-stat"><span class="monitor-label">${esc(tr('Status server'))}</span><b class="${online ? 'ok' : 'bad'}"><i></i>${online ? 'Online' : 'Gangguan'}</b><small>${esc(tr('Database'))}: ${esc(m.db.status)}</small></div>
+      <div class="card monitor-stat"><span class="monitor-label">${esc(tr('Uptime proses'))}</span><b>${esc(formatDuration(m.uptimeSeconds))}</b><small>${esc(tr('Mulai'))}: ${esc(fmtDateTime(m.startedAt))}</small></div>
+      <div class="card monitor-stat"><span class="monitor-label">${esc(tr('Rata-rata respons API'))}</span><b>${esc(String(m.metrics.avgApiMs))} ms</b><small>${esc(tr('{n} permintaan API', { n: m.metrics.apiRequests }))}</small></div>
+      <div class="card monitor-stat"><span class="monitor-label">${esc(tr('Kesalahan tercatat'))}</span><b class="${m.metrics.errors ? 'bad' : 'ok'}">${m.metrics.errors}</b><small>${esc(tr('Memori'))}: ${esc(formatBytes(m.memory.rssBytes))}</small></div>
+      <div class="card monitor-stat"><span class="monitor-label">${esc(tr('Ukuran database'))}</span><b>${esc(formatBytes(m.db.sizeBytes))}</b><small>${esc(tr('Pemeriksaan kesehatan terakhir'))}: ${checks[0] ? esc(fmtDateTime(checks[0].checkedAt)) : '-'}</small></div>
+    </div>
+    <div class="settings-grid">
+      <section class="card">
+        <div class="card-head"><div><h3>${esc(tr('Riwayat pemeriksaan kesehatan'))}</h3><p class="card-sub">${esc(tr('Server memeriksa dirinya setiap menit.'))}</p></div></div>
+        <div class="settings-body">
+          <div class="health-bars" aria-label="${esc(tr('Riwayat pemeriksaan kesehatan'))}">${bars || `<span class="form-note">${esc(tr('Belum ada data.'))}</span>`}</div>
+          <div class="monitor-url"><span>${esc(tr('URL pemeriksaan uptime untuk pemantau eksternal'))}</span><code>${esc(m.healthUrl)}</code></div>
+          <p class="form-note" style="margin:8px 0 0">${esc(tr('Pemantauan di dalam aplikasi hanya berjalan saat server hidup. Untuk pemberitahuan saat server mati total, daftarkan URL di atas ke layanan pemantau uptime eksternal.'))}</p>
+        </div>
+      </section>
+      <section class="card">
+        <div class="card-head"><div><h3>${esc(tr('Kesalahan terbaru'))}</h3><p class="card-sub">${esc(tr('Dari server dan browser pengguna. Maksimal 40 terakhir.'))}</p></div></div>
+        <div class="settings-body">
+          ${errs.length ? `<div class="table-wrap"><table class="inv-table"><thead><tr><th>${esc(tr('Waktu'))}</th><th>${esc(tr('Sumber'))}</th><th>${esc(tr('Metode'))}</th><th>${esc(tr('Detail'))}</th></tr></thead><tbody>${errorRows}</tbody></table></div>` : `<div class="empty"><span class="empty-ic">${icon('check', 20)}</span><h4>${esc(tr('Tidak ada kesalahan'))}</h4><p>${esc(tr('Server berjalan tanpa kesalahan tercatat.'))}</p></div>`}
+        </div>
+      </section>
+    </div>`;
+}
+
 /* ---------- pengaturan page ---------- */
 function renderSettingsPage() {
   const p = state.profile;
@@ -3059,7 +3397,8 @@ function renderSettingsPage() {
       <section class="card settings-account">
         <div class="card-head"><div><h3>${esc(tr('Akun login'))}</h3><p class="card-sub">${esc(tr('Pengguna yang sedang masuk dan pengaturan kata sandi.'))}</p></div></div>
         <div class="settings-body">
-          <div class="data-stats" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="detail-box"><span>${esc(tr('Email'))}</span><b>${esc(api.user ? api.user.email : tr('Mode lokal'))}</b></div><div class="detail-box"><span>${esc(tr('Peran'))}</span><b>${esc(api.user ? api.user.systemRole : '-')}</b></div></div>
+          <div class="data-stats" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="detail-box"><span>${esc(tr('Email'))}</span><b>${esc(api.user ? api.user.email : tr('Mode lokal'))}</b></div><div class="detail-box"><span>${esc(tr('Peran'))}</span><b>${esc(api.user ? roleLabel(api.user.systemRole) : '-')}</b></div></div>
+          ${api.user ? `<p class="form-note" style="margin:0">${esc(tr(ROLE_HINTS[api.user.systemRole] || ''))}</p>` : ''}
           ${api.enabled && api.user ? `
           <form id="password-form" class="settings-body" style="padding:0">
             <div class="form-grid">
@@ -3070,6 +3409,24 @@ function renderSettingsPage() {
           </form>
 
           ` : ''}
+        </div>
+      </section>
+      <section class="card" style="grid-column:1 / -1">
+        <div class="card-head"><div><h3>${esc(tr('Pengingat otomatis'))}</h3><p class="card-sub">${esc(tr('Server memeriksa invoice jatuh tempo dan tenggat tugas secara berkala. Hasilnya muncul di lonceng notifikasi.'))}</p></div></div>
+        <div class="settings-body">
+          ${can('manageReminders') ? `
+          <form id="reminders-form" class="settings-body" style="padding:0">
+            <div class="form-grid">
+              <label class="check-field span-2"><input type="checkbox" name="enabled"${state.reminders && state.reminders.enabled === false ? '' : ' checked'} /> <span>${esc(tr('Aktifkan pengingat tagihan dan tenggat tugas'))}</span></label>
+              ${formField(tr('Ingatkan invoice sebelum jatuh tempo'), `<select class="input" name="daysBefore">${options([{ value: 1, label: tr('1 hari') }, { value: 3, label: tr('3 hari') }, { value: 7, label: tr('7 hari') }], state.reminders ? state.reminders.daysBefore : 3)}</select>`)}
+            </div>
+            <div class="settings-actions"><button type="submit" class="btn btn-primary">${icon('check', 15)} ${esc(tr('Simpan pengingat'))}</button></div>
+          </form>` : `<p class="form-note" style="margin:0">${esc(tr('Hanya CEO, Manajer, dan Keuangan yang dapat mengubah pengaturan pengingat.'))}</p>`}
+          <div class="data-actions" style="margin-top:12px">
+            <button type="button" class="btn btn-ghost btn-sm" data-action="enable-browser-notif">${icon('bell', 14)} ${esc(tr('Aktifkan notifikasi browser'))}</button>
+            ${can('manageReminders') ? `<button type="button" class="btn btn-ghost btn-sm" data-action="run-reminders">${icon('repeat', 14)} ${esc(tr('Jalankan sekarang'))}</button>` : ''}
+          </div>
+          <p class="form-note" style="margin:8px 0 0">${esc(tr('Pengingat dihitung otomatis setiap 30 menit dan saat server mulai. Notifikasi browser hanya tampil setelah Anda mengizinkannya.'))}</p>
         </div>
       </section>
       <section class="card">
@@ -3546,6 +3903,7 @@ function renderTeamModal() {
     <div class="form-grid">
       ${formField(tr('Nama lengkap'), `<input class="input" name="name" type="text" required value="${esc(t.name)}" placeholder="${esc(tr('Contoh: Raka Pratama'))}" />`, 'span-2', '', true)}
       ${formField(tr('Jabatan'), `<input class="input" name="role" type="text" value="${esc(t.role)}" placeholder="${esc(tr('Contoh: Art Director'))}" />`, 'span-2')}
+      ${isCeoUser() ? formField(tr('Peran akses'), `<select class="input" name="systemRole">${options(['ceo', 'manager', 'finance', 'employee'].map(r => ({ value: r, label: roleLabel(r) })), t.systemRole || 'employee')}</select>`, 'span-2', ROLE_HINTS[t.systemRole || 'employee']) : ''}
       ${formField('Email', `<input class="input" name="email" type="email" value="${esc(t.email || '')}" placeholder="nama@gecreativ.id" />`, 'span-2')}
       ${avatarPicker}
     </div>`;
@@ -3666,8 +4024,19 @@ function openEvent(id) { if (!eventById(id)) return; ui.modal = { type: 'event',
 function openLead(id) { if (!leadById(id)) return; ui.modal = { type: 'lead', id }; ui.drawer = null; ui.sidebarOpen = false; render(); }
 function openOffer(id) { if (!offerById(id)) return; ui.modal = { type: 'offer', id }; ui.drawer = null; ui.sidebarOpen = false; render(); }
 function openMember(id) { if (!teamById(id)) return; ui.drawer = { type: 'member', id }; ui.modal = null; ui.sidebarOpen = false; render(); }
+function typePermission(type) {
+  if (type === 'team') return 'manageUsers';
+  if (type === 'invoice' || type === 'expense') return 'manageFinance';
+  return 'manageOperations';
+}
+function guardPermission(perm, message) {
+  if (can(perm)) return true;
+  showToast(tr(message || 'Peran Anda tidak memiliki akses untuk aksi ini.'), 'error');
+  return false;
+}
 function openModalFromTrigger(trigger) {
   const d = trigger.dataset;
+  if (d.modal && !guardPermission(typePermission(d.modal))) return;
   const modal = { type: d.modal };
   if (d.id) modal.id = d.id;
   if (d.status) modal.status = d.status;
@@ -3696,6 +4065,7 @@ function handleSearchOpen(type, id) {
 
 /* ---------- mutations ---------- */
 function toggleTask(id) {
+  if (!guardPermission('manageOperations')) return;
   const t = taskById(id);
   if (!t) return;
   if (t.status === 'done') {
@@ -3739,6 +4109,7 @@ function animateTaskShift(before, movedId) {
   });
 }
 function moveTask(id, status, index = null) {
+  if (!guardPermission('manageOperations')) return;
   if (!TASK_STATUS[status]) return;
   const t = taskById(id);
   if (!t) return;
@@ -3765,6 +4136,7 @@ function advanceTask(id) {
   moveTask(id, TASK_ORDER[i + 1]);
 }
 function payInvoice(id) {
+  if (!guardPermission('manageFinance')) return;
   const inv = invoiceById(id);
   if (!inv || inv.status === 'lunas') return;
   inv.status = 'lunas'; inv.paidDate = todayISO();
@@ -3772,6 +4144,7 @@ function payInvoice(id) {
   showToast(tr('Invoice {number} ditandai lunas.', { number: inv.number }));
 }
 function sendInvoice(id) {
+  if (!guardPermission('manageFinance')) return;
   const inv = invoiceById(id);
   if (!inv || inv.status !== 'draft') return;
   inv.status = 'terkirim'; inv.paidDate = null;
@@ -3779,6 +4152,7 @@ function sendInvoice(id) {
   showToast(tr('Invoice {number} ditandai terkirim.', { number: inv.number }));
 }
 function advanceLead(id) {
+  if (!guardPermission('manageOperations')) return;
   const l = leadById(id);
   if (!l) return;
   const i = LEAD_ORDER.indexOf(l.stage);
@@ -3811,11 +4185,13 @@ function convertLeadToClient(l, silent) {
   return client;
 }
 function convertLeadAction(id) {
+  if (!guardPermission('manageOperations')) return;
   const l = leadById(id);
   if (!l) return;
   convertLeadToClient(l, false);
 }
 function sendOffer(id) {
+  if (!guardPermission('manageOperations')) return;
   const o = offerById(id);
   if (!o || o.status !== 'draft') return;
   o.status = 'terkirim';
@@ -3823,6 +4199,7 @@ function sendOffer(id) {
   showToast(tr('Penawaran {number} ditandai terkirim.', { number: o.number }));
 }
 function acceptOffer(id) {
+  if (!guardPermission('manageOperations') || !guardPermission('manageFinance')) return;
   const o = offerById(id);
   if (!o || o.status !== 'terkirim') return;
   const client = clientById(o.clientId);
@@ -3859,6 +4236,7 @@ function acceptOffer(id) {
   showToast(extra ? tr('Penawaran diterima. {extra} dibuat.', { extra: extra[0].toUpperCase() + extra.slice(1) }) : tr('Penawaran {number} ditandai diterima.', { number: o.number }));
 }
 function rejectOffer(id) {
+  if (!guardPermission('manageOperations')) return;
   const o = offerById(id);
   if (!o || o.status !== 'terkirim') return;
   if (!confirm(tr('Tandai penawaran {number} ditolak?', { number: o.number }))) return;
@@ -3869,6 +4247,15 @@ function rejectOffer(id) {
   }
   save(); render();
   showToast(tr('Penawaran {number} ditandai ditolak.', { number: o.number }));
+}
+function saveReminders(fd) {
+  if (!guardPermission('manageReminders')) return;
+  const enabled = fd.get('enabled') === 'on';
+  const daysBefore = [1, 3, 7].includes(Number(fd.get('daysBefore'))) ? Number(fd.get('daysBefore')) : 3;
+  state.reminders = { enabled, daysBefore };
+  save();
+  render();
+  showToast(tr('Pengaturan pengingat berhasil disimpan.'));
 }
 function saveProfile(fd) {
   const name = String(fd.get('name') || '').trim();
@@ -3982,7 +4369,8 @@ function emptyData() {
   return {
     version: DATA_VERSION,
     profile: { name: 'Raka Pratama', role: 'Studio Lead', studio: 'GECREATIV', avatarId: DEFAULT_AVATAR_ID, photo: '' },
-    team: [], clients: [], projects: [], tasks: [], invoices: [], expenses: [], events: [], leads: [], offers: []
+    team: [], clients: [], projects: [], tasks: [], invoices: [], expenses: [], events: [], leads: [], offers: [],
+    reminders: { enabled: true, daysBefore: 3 }
   };
 }
 async function resetToEmpty() {
@@ -4011,6 +4399,7 @@ function normalizeState(raw) {
   const src0 = isObj(raw.data) ? raw.data : raw;
   if (!isObj(src0) || ![1, DATA_VERSION].includes(Number(src0.version))) return null;
   const src = { ...src0, leads: Array.isArray(src0.leads) ? src0.leads : [], offers: Array.isArray(src0.offers) ? src0.offers : [] };
+  const remSrc = isObj(src0.reminders) ? src0.reminders : {};
   const keys = ['team', 'clients', 'projects', 'tasks', 'invoices', 'expenses', 'events', 'leads', 'offers'];
   if (!keys.every(k => Array.isArray(src[k]))) return null;
   if (keys.some(k => src[k].some(x => !isObj(x) || typeof x.id !== 'string' || !x.id))) return null;
@@ -4033,9 +4422,11 @@ function normalizeState(raw) {
   return {
     version: DATA_VERSION,
     profile: { name: str(profile.name, 'Studio Lead') || 'Studio Lead', role: str(profile.role, 'Tim studio') || 'Tim studio', studio: str(profile.studio, 'GECREATIV') || 'GECREATIV', avatarId: safeAvatarId(profile.avatarId), photo: safePhoto(profile.photo) },
+    reminders: { enabled: remSrc.enabled !== false, daysBefore: [1, 3, 7].includes(Number(remSrc.daysBefore)) ? Number(remSrc.daysBefore) : 3 },
     team: src.team.map((t, i) => ({
       id: t.id, name: str(t.name, 'Tanpa nama'), role: str(t.role), email: str(t.email), initials: str(t.initials) || initials(t.name),
-      bg: str(t.bg, '#2c2b27'), fg: str(t.fg, '#c8f169'), avatarId: findAvatar(t.avatarId) ? t.avatarId : AVATAR_OPTIONS[i % AVATAR_OPTIONS.length].id, photo: safePhoto(t.photo)
+      bg: str(t.bg, '#2c2b27'), fg: str(t.fg, '#c8f169'), avatarId: findAvatar(t.avatarId) ? t.avatarId : AVATAR_OPTIONS[i % AVATAR_OPTIONS.length].id, photo: safePhoto(t.photo),
+      systemRole: ['ceo', 'manager', 'finance', 'employee'].includes(t.systemRole) ? t.systemRole : 'employee'
     })),
     clients: src.clients.map(c => ({
       id: c.id, name: str(c.name, 'Tanpa nama'), industry: str(c.industry), contact: str(c.contact), email: str(c.email), phone: str(c.phone),
@@ -4094,11 +4485,11 @@ function exportData() {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+  recordExport('data.export', 'Mengekspor cadangan data JSON');
   showToast(tr('Data berhasil diekspor ke file JSON.'));
 }
 
-function downloadFile(content, filename, mime) {
-  const blob = new Blob([content], { type: mime });
+function downloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -4107,6 +4498,199 @@ function downloadFile(content, filename, mime) {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function downloadFile(content, filename, mime) {
+  const blob = content instanceof Blob ? content : new Blob([content], { type: mime });
+  downloadBlob(blob, filename);
+}
+function recordExport(action, summary) {
+  if (!api.enabled || !api.user || !api.token) return;
+  apiRequest('/api/audit/event', { method: 'POST', body: JSON.stringify({ action: action || 'report.export', entity: 'report', summary: summary || 'Mengekspor laporan' }) }).catch(() => {});
+}
+
+/* ---------- Excel (.xlsx) writer tanpa dependensi ---------- */
+const XLSX_CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) c = XLSX_CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function xmlEsc(v) {
+  return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+}
+function xlsxCol(n) {
+  let s = '';
+  while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); }
+  return s;
+}
+function xlsxSheetXml(rows) {
+  const body = rows.map((row, r) => `<row r="${r + 1}">` + row.map((val, c) => {
+    const ref = xlsxCol(c + 1) + (r + 1);
+    if (typeof val === 'number' && Number.isFinite(val)) return `<c r="${ref}"><v>${val}</v></c>`;
+    return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xmlEsc(val)}</t></is></c>`;
+  }).join('') + '</row>').join('');
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${body}</sheetData></worksheet>`;
+}
+function buildXlsxBlob(sheets) {
+  const enc = new TextEncoder();
+  const safeSheets = sheets.slice(0, 12).map((s, i) => ({ name: String(s.name || `Sheet${i + 1}`).replace(/[\\\/?*\[\]:]/g, ' ').slice(0, 31) || `Sheet${i + 1}`, rows: s.rows || [] }));
+  const sheetOverrides = safeSheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('');
+  const wbSheets = safeSheets.map((s, i) => `<sheet name="${xmlEsc(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('');
+  const wbRels = safeSheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('');
+  const styleRels = `<Relationship Id="rId${safeSheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>`;
+  const files = [
+    { name: '[Content_Types].xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${sheetOverrides}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>` },
+    { name: '_rels/.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
+    { name: 'xl/workbook.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${wbSheets}</sheets></workbook>` },
+    { name: 'xl/_rels/workbook.xml.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${wbRels}${styleRels}</Relationships>` },
+    { name: 'xl/styles.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="1"><fill><patternFill patternType="none"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs></styleSheet>` }
+  ];
+  safeSheets.forEach((s, i) => files.push({ name: `xl/worksheets/sheet${i + 1}.xml`, data: xlsxSheetXml(s.rows) }));
+  const chunks = [];
+  const central = [];
+  let offset = 0;
+  const w16 = (arr, v) => { arr.push(v & 0xff, (v >>> 8) & 0xff); };
+  const w32 = (arr, v) => { arr.push(v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff); };
+  for (const file of files) {
+    const nameBytes = enc.encode(file.name);
+    const dataBytes = enc.encode(file.data);
+    const crc = crc32(dataBytes);
+    const local = [];
+    w32(local, 0x04034b50); w16(local, 20); w16(local, 0x0800); w16(local, 0); w16(local, 0); w16(local, 0);
+    w32(local, crc); w32(local, dataBytes.length); w32(local, dataBytes.length); w16(local, nameBytes.length); w16(local, 0);
+    chunks.push(new Uint8Array(local), nameBytes, dataBytes);
+    const cen = [];
+    w32(cen, 0x02014b50); w16(cen, 20); w16(cen, 20); w16(cen, 0x0800); w16(cen, 0); w16(cen, 0); w16(cen, 0);
+    w32(cen, crc); w32(cen, dataBytes.length); w32(cen, dataBytes.length); w16(cen, nameBytes.length); w16(cen, 0); w16(cen, 0); w16(cen, 0); w16(cen, 0); w32(cen, 0); w32(cen, offset);
+    central.push({ bytes: new Uint8Array(cen), name: nameBytes });
+    offset += local.length + nameBytes.length + dataBytes.length;
+  }
+  const cdStart = offset;
+  let cdSize = 0;
+  for (const c of central) { chunks.push(c.bytes, c.name); cdSize += c.bytes.length + c.name.length; }
+  const eocd = [];
+  w32(eocd, 0x06054b50); w16(eocd, 0); w16(eocd, 0); w16(eocd, central.length); w16(eocd, central.length); w32(eocd, cdSize); w32(eocd, cdStart); w16(eocd, 0);
+  chunks.push(new Uint8Array(eocd));
+  return new Blob(chunks, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+
+/* ---------- PDF writer sederhana tanpa dependensi ---------- */
+function pdfSafe(s) {
+  return String(s == null ? '' : s).normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[\u2014\u2013]/g, '-').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"')
+    .replace(/[^\x20-\x7e]/g, ' ');
+}
+function pdfEsc(s) { return pdfSafe(s).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)'); }
+function pdfWrap(text, maxChars) {
+  const raw = pdfSafe(text);
+  if (raw.length <= maxChars) return [raw];
+  const words = raw.split(/\s+/);
+  const lines = [];
+  let cur = '';
+  for (const w of words) {
+    if ((cur + ' ' + w).trim().length > maxChars) { if (cur) lines.push(cur); cur = w; } else cur = (cur ? cur + ' ' : '') + w;
+  }
+  if (cur) lines.push(cur);
+  return lines.length ? lines : [''];
+}
+function buildReportPdf(title, subtitle, sections) {
+  const lines = [];
+  lines.push({ text: title, font: 'F2', size: 17, gap: 4 });
+  lines.push({ text: subtitle, font: 'F1', size: 9.5, gap: 16 });
+  for (const sec of sections) {
+    if (sec.heading) lines.push({ text: sec.heading, font: 'F2', size: 11.5, gap: 4 });
+    for (const row of (sec.rows || [])) {
+      const arr = Array.isArray(row) ? row : [row];
+      const text = arr.length === 2 ? `${arr[0]} : ${arr[1]}` : arr.join('  |  ');
+      for (const l of pdfWrap(text, 105)) lines.push({ text: l, font: 'F1', size: 9.5, gap: 3.5 });
+    }
+    lines.push({ text: '', font: 'F1', size: 9, gap: 8 });
+  }
+  const pageHeight = 842, marginX = 40, topY = 800, bottomY = 44;
+  const pages = [];
+  let y = topY;
+  let cmds = [];
+  const flush = () => { if (cmds.length) pages.push(cmds.join('\n')); cmds = []; y = topY; };
+  for (const line of lines) {
+    if (y - line.size < bottomY) flush();
+    cmds.push(`BT /${line.font} ${line.size} Tf ${marginX} ${y.toFixed(2)} Td (${pdfEsc(line.text)}) Tj ET`);
+    y -= line.size + line.gap;
+  }
+  flush();
+  if (!pages.length) pages.push('BT /F1 10 Tf 40 800 Td () Tj ET');
+  const objects = [];
+  objects[1] = '<< /Type /Catalog /Pages 2 0 R >>';
+  const pageObjIds = [];
+  let nextId = 5;
+  for (let i = 0; i < pages.length; i++) {
+    const contentId = nextId++;
+    const pageId = nextId++;
+    pageObjIds.push({ pageId, contentId });
+    objects[contentId] = `<< /Length ${pages[i].length} >>\nstream\n${pages[i]}\nendstream`;
+    objects[pageId] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 ${pageHeight}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentId} 0 R >>`;
+  }
+  objects[2] = `<< /Type /Pages /Kids [${pageObjIds.map(p => `${p.pageId} 0 R`).join(' ')}] /Count ${pages.length} >>`;
+  objects[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>';
+  objects[4] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>';
+  let pdf = '%PDF-1.4\n';
+  const offsets = [0];
+  for (let id = 1; id < objects.length; id++) {
+    offsets[id] = pdf.length;
+    pdf += `${id} 0 obj\n${objects[id]}\nendobj\n`;
+  }
+  const xrefPos = pdf.length;
+  pdf += `xref\n0 ${objects.length}\n0000000000 65535 f \n`;
+  for (let id = 1; id < objects.length; id++) pdf += `${String(offsets[id]).padStart(10, '0')} 00000 n \n`;
+  pdf += `trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF`;
+  return new Blob([pdf], { type: 'application/pdf' });
+}
+function reportSections() {
+  const fin = financeSummary();
+  const crm = crmSummary();
+  const off = offersSummary();
+  return [
+    { heading: 'Ringkasan keuangan', rows: [
+      ['Pendapatan bulan ini', fmtRp(fin.income)], ['Pengeluaran bulan ini', fmtRp(fin.expense)],
+      ['Laba bersih', fmtRp(fin.net)], ['Piutang berjalan', fmtRp(fin.outstanding)],
+      ['Tingkat menang penawaran', off.winRate === null ? '-' : `${off.winRate}%`], ['Konversi leads', crm.winRate === null ? '-' : `${crm.winRate}%`]
+    ] },
+    { heading: 'Pipeline leads', rows: [['Tahap', 'Jumlah', 'Nilai']].concat(LEAD_ORDER.map(stage => {
+      const ls = state.leads.filter(l => l.stage === stage);
+      return [LEAD_STAGES[stage].label, ls.length, fmtRp(ls.reduce((s, l) => s + (Number(l.value) || 0), 0))];
+    })) },
+    { heading: 'Beban tim', rows: [['Anggota', 'Tugas aktif', 'Proyek']].concat(state.team.map(t => { const st = memberStats(t); return [t.name, st.open, st.projects]; })) },
+    { heading: 'Status proyek', rows: [['Status', 'Jumlah']].concat(PROJECT_STATUS_ORDER.map(s => [PROJECT_STATUS[s].label, state.projects.filter(p => p.status === s).length])) },
+    { heading: 'Ringkasan penawaran', rows: [['Status', 'Jumlah', 'Nilai']].concat(OFFER_ORDER.map(s => {
+      const os = state.offers.filter(o => o.status === s);
+      return [OFFER_STATUS[s].label, os.length, fmtRp(os.reduce((sum, o) => sum + offerTotal(o), 0))];
+    })) }
+  ];
+}
+function reportSheets() {
+  const fin = financeSummary();
+  const crm = crmSummary();
+  const off = offersSummary();
+  const ringkasan = [['Laporan Studio', state.profile.studio || 'GECREATIV'], ['Tanggal ekspor', todayISO()], [],
+    ['Pendapatan bulan ini', fin.income], ['Pengeluaran bulan ini', fin.expense], ['Laba bersih', fin.net], ['Piutang berjalan', fin.outstanding],
+    ['Tingkat menang penawaran (%)', off.winRate === null ? '' : off.winRate], ['Konversi leads (%)', crm.winRate === null ? '' : crm.winRate]];
+  const leads = [['Tahap', 'Jumlah', 'Nilai']].concat(LEAD_ORDER.map(stage => { const ls = state.leads.filter(l => l.stage === stage); return [LEAD_STAGES[stage].label, ls.length, ls.reduce((s, l) => s + (Number(l.value) || 0), 0)]; }));
+  const team = [['Anggota', 'Jabatan', 'Peran', 'Tugas aktif', 'Proyek', 'Tugas selesai']].concat(state.team.map(t => { const st = memberStats(t); return [t.name, t.role || '', roleLabel(t.systemRole), st.open, st.projects, st.done]; }));
+  const projects = [['Status', 'Jumlah']].concat(PROJECT_STATUS_ORDER.map(s => [PROJECT_STATUS[s].label, state.projects.filter(p => p.status === s).length]));
+  const offers = [['Status', 'Jumlah', 'Nilai']].concat(OFFER_ORDER.map(s => { const os = state.offers.filter(o => o.status === s); return [OFFER_STATUS[s].label, os.length, os.reduce((sum, o) => sum + offerTotal(o), 0)]; }));
+  const invoices = [['Nomor', 'Klien', 'Proyek', 'Terbit', 'Jatuh tempo', 'Nominal', 'Status']].concat(state.invoices.map(inv => [inv.number, clientName(inv.clientId), inv.projectId ? projectName(inv.projectId) : '', inv.issued, inv.due, Number(inv.amount) || 0, invoiceState(inv).label]));
+  const expenses = [['Deskripsi', 'Kategori', 'Tanggal', 'Nominal']].concat(state.expenses.map(x => [x.title, x.category, x.date, Number(x.amount) || 0]));
+  return [
+    { name: 'Ringkasan', rows: ringkasan }, { name: 'Pipeline Leads', rows: leads }, { name: 'Beban Tim', rows: team },
+    { name: 'Status Proyek', rows: projects }, { name: 'Penawaran', rows: offers }, { name: 'Invoice', rows: invoices }, { name: 'Pengeluaran', rows: expenses }
+  ];
 }
 
 function exportReportsCSV() {
@@ -4137,7 +4721,26 @@ function exportReportsCSV() {
     return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   }).join(',')).join('\r\n');
   downloadFile(csv, `laporan-gecreativ-${todayISO()}.csv`, 'text/csv;charset=utf-8');
+  recordExport('report.export', 'Mengekspor laporan ringkasan ke CSV');
   showToast(tr('Laporan berhasil diekspor ke CSV.'));
+}
+function exportReportsXLSX() {
+  const blob = buildXlsxBlob(reportSheets());
+  downloadBlob(blob, `laporan-gecreativ-${todayISO()}.xlsx`);
+  recordExport('report.export', 'Mengekspor laporan ringkasan ke Excel');
+  showToast(tr('Laporan berhasil diekspor ke Excel.'));
+}
+function exportInvoicesXLSX() {
+  const list = state.invoices.filter(inv => {
+    if (ui.invoiceFilter === 'lunas') return inv.status === 'lunas';
+    if (ui.invoiceFilter === 'belum') return inv.status !== 'lunas';
+    return true;
+  }).sort((a, b) => (b.issued || '').localeCompare(a.issued || '') || (b.number || '').localeCompare(a.number || ''));
+  const rows = [['Nomor', 'Klien', 'Proyek', 'Tanggal terbit', 'Jatuh tempo', 'Nominal', 'Status']];
+  list.forEach(inv => rows.push([inv.number, clientName(inv.clientId), inv.projectId ? projectName(inv.projectId) : tr('Tanpa proyek'), inv.issued, inv.due, Number(inv.amount) || 0, invoiceState(inv).label]));
+  downloadBlob(buildXlsxBlob([{ name: 'Invoice', rows }]), `invoice-gecreativ-${todayISO()}.xlsx`);
+  recordExport('report.export', 'Mengekspor daftar invoice ke Excel');
+  showToast(tr('Daftar invoice berhasil diekspor ke Excel.'));
 }
 
 function exportInvoicesCSV() {
@@ -4155,6 +4758,7 @@ function exportInvoicesCSV() {
     return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   }).join(',')).join('\r\n');
   downloadFile(csv, `invoice-gecreativ-${todayISO()}.csv`, 'text/csv;charset=utf-8');
+  recordExport('report.export', 'Mengekspor daftar invoice ke CSV');
   showToast(tr('Daftar invoice berhasil diekspor ke CSV.'));
 }
 
@@ -4166,8 +4770,13 @@ function exportInvoicesPDF() {
   }).sort((a, b) => (b.issued || '').localeCompare(a.issued || '') || (b.number || '').localeCompare(a.number || ''));
   const rows = list.map(inv => `<tr><td>${esc(inv.number)}</td><td>${esc(clientName(inv.clientId))}${inv.projectId ? `<br><span style="color:#716b62;font-size:10.5px">${esc(projectName(inv.projectId))}</span>` : ''}</td><td>${esc(fmtShort(inv.due))}</td><td class="num">${fmtRp(inv.amount)}</td><td>${esc(invoiceState(inv).label)}</td></tr>`).join('');
   const total = list.reduce((s, inv) => s + (Number(inv.amount) || 0), 0);
-  const html = `<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Daftar Invoice GECREATIV</title><style>${printStyle()}</style></head><body><div class="doc"><div class="doc-head"><div><div class="doc-brand">Geflow<span>.</span></div><div class="doc-sub">created by gecreativ</div></div><div><div class="doc-title">Daftar Invoice</div><div class="doc-meta">${fmtLong(todayISO())}</div></div></div><table class="doc-table"><tr><th>Nomor</th><th>Klien &amp; proyek</th><th>Jatuh tempo</th><th class="num">Nominal</th><th>Status</th></tr>${rows}</table><div class="doc-total"><span>Total ${list.length} invoice</span><b>${fmtRp(total)}</b></div><div class="doc-foot">Dihasilkan otomatis oleh GECREATIV Studio OS</div></div></body></html>`;
-  openPrintWindow(html);
+  const sections = [
+    { heading: 'Daftar invoice', rows: [['Nomor', 'Klien', 'Proyek', 'Jatuh tempo', 'Nominal', 'Status']].concat(list.map(inv => [inv.number, clientName(inv.clientId), inv.projectId ? projectName(inv.projectId) : '-', inv.due, fmtRp(inv.amount), invoiceState(inv).label])) },
+    { heading: 'Total', rows: [[`Total ${list.length} invoice`, fmtRp(total)]] }
+  ];
+  downloadBlob(buildReportPdf(`Daftar Invoice - ${state.profile.studio || 'GECREATIV'}`, `Dicetak ${fmtLong(todayISO())}`, sections), `invoice-gecreativ-${todayISO()}.pdf`);
+  recordExport('report.export', 'Mengekspor daftar invoice ke PDF');
+  showToast(tr('Daftar invoice berhasil diekspor ke PDF.'));
 }
 
 function openPrintWindow(html) {
@@ -4191,8 +4800,9 @@ function exportReportsPDF() {
   const teamRows = state.team.map(t => { const st = memberStats(t); return `<tr><td>${esc(t.name)}</td><td class="num">${st.open}</td><td class="num">${st.projects}</td></tr>`; }).join('');
   const statusRows = PROJECT_STATUS_ORDER.map(s => `<tr><td>${esc(PROJECT_STATUS[s].label)}</td><td class="num">${state.projects.filter(p => p.status === s).length}</td></tr>`).join('');
   const offerRows = OFFER_ORDER.map(s => { const os = state.offers.filter(o => o.status === s); return `<tr><td>${esc(OFFER_STATUS[s].label)}</td><td class="num">${os.length}</td><td class="num">${fmtRp(os.reduce((sum, o) => sum + offerTotal(o), 0))}</td></tr>`; }).join('');
-  const html = `<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Laporan GECREATIV Studio OS</title><style>${printStyle()}</style></head><body><div class="doc"><div class="doc-head"><div><div class="doc-brand">Geflow<span>.</span></div><div class="doc-sub">created by gecreativ</div></div><div><div class="doc-title">Laporan Studio</div><div class="doc-meta">${fmtLong(todayISO())}</div></div></div><div class="doc-section"><h3>Ringkasan keuangan</h3><table class="doc-table"><tr><td>Pendapatan bulan ini</td><td class="num">${fmtRp(fin.income)}</td></tr><tr><td>Pengeluaran bulan ini</td><td class="num">${fmtRp(fin.expense)}</td></tr><tr><td>Laba bersih</td><td class="num">${fmtRp(fin.net)}</td></tr><tr><td>Piutang berjalan</td><td class="num">${fmtRp(fin.outstanding)}</td></tr><tr><td>Tingkat menang penawaran</td><td class="num">${off.winRate === null ? '—' : `${off.winRate}%`}</td></tr><tr><td>Konversi leads</td><td class="num">${crm.winRate === null ? '—' : `${crm.winRate}%`}</td></tr></table></div><div class="doc-section"><h3>Pipeline leads</h3><table class="doc-table"><tr><th>Tahap</th><th class="num">Jumlah</th><th class="num">Nilai</th></tr>${pipelineRows}</table></div><div class="doc-section"><h3>Beban tim</h3><table class="doc-table"><tr><th>Anggota</th><th class="num">Tugas aktif</th><th class="num">Proyek</th></tr>${teamRows}</table></div><div class="doc-section"><h3>Status proyek</h3><table class="doc-table"><tr><th>Status</th><th class="num">Jumlah</th></tr>${statusRows}</table></div><div class="doc-section"><h3>Ringkasan penawaran</h3><table class="doc-table"><tr><th>Status</th><th class="num">Jumlah</th><th class="num">Nilai</th></tr>${offerRows}</table></div><div class="doc-foot">Dihasilkan otomatis oleh GECREATIV Studio OS</div></div></body></html>`;
-  openPrintWindow(html);
+  downloadBlob(buildReportPdf(`Laporan Studio - ${state.profile.studio || 'GECREATIV'}`, `Dicetak ${fmtLong(todayISO())}`, reportSections()), `laporan-gecreativ-${todayISO()}.pdf`);
+  recordExport('report.export', 'Mengekspor laporan ringkasan ke PDF');
+  showToast(tr('Laporan berhasil diekspor ke PDF.'));
 }
 
 function printInvoice(id) {
@@ -4239,6 +4849,17 @@ document.addEventListener('click', async e => {
   if (!trigger) { closePopovers(target); return; }
   const action = trigger.dataset.action;
   const id = trigger.dataset.id || '';
+  const actionPerm = {
+    'pay-invoice': 'manageFinance', 'send-invoice': 'manageFinance', 'open-invoice': 'manageFinance', 'open-expense': 'manageFinance',
+    'toggle-task': 'manageOperations', 'advance-task': 'manageOperations', 'open-task': 'manageOperations',
+    'open-lead': 'manageOperations', 'open-offer': 'manageOperations', 'open-event': 'manageOperations',
+    'advance-lead': 'manageOperations', 'convert-lead': 'manageOperations', 'send-offer': 'manageOperations', 'reject-offer': 'manageOperations',
+    'export-report-csv': 'exportReports', 'export-report-pdf': 'exportReports', 'export-report-xlsx': 'exportReports',
+    'export-invoices-csv': 'exportReports', 'export-invoices-pdf': 'exportReports', 'export-invoices-xlsx': 'exportReports',
+    'export-data': 'resetData', 'import-data': 'resetData'
+  };
+  if (actionPerm[action] && !guardPermission(actionPerm[action])) return;
+  if (action === 'accept-offer' && (!guardPermission('manageOperations') || !guardPermission('manageFinance'))) return;
 
   if (action === 'open-sidebar') { ui.sidebarOpen = true; render(); return; }
   if (action === 'close-sidebar') { ui.sidebarOpen = false; render(); return; }
@@ -4254,6 +4875,16 @@ document.addEventListener('click', async e => {
   closePopovers(target);
 
   switch (action) {
+    case 'toggle-auth-mode': ui.authMode = ui.authMode === 'register' ? 'login' : 'register'; renderLogin(); return;
+    case 'toggle-notifications': await toggleNotifications(); return;
+    case 'notif-open': await openNotification(id, trigger.dataset.link || ''); return;
+    case 'notif-read-all': await markAllNotificationsRead(); return;
+    case 'run-reminders': await runRemindersNow(); return;
+    case 'enable-browser-notif': await enableBrowserNotifications(); return;
+    case 'refresh-audit': ui.auditData = null; ui.auditLoading = false; render(); return;
+    case 'set-audit-filter': ui.auditFilter = trigger.dataset.value || 'semua'; ui.auditData = null; ui.auditLoading = false; render(); return;
+    case 'export-audit': await exportAuditCSV(); return;
+    case 'refresh-monitor': ui.monitorData = null; ui.monitorLoading = false; render(); return;
     case 'set-lang': setLang(trigger.dataset.value); return;
     case 'set-avatar': {
       const avatarId = trigger.dataset.value;
@@ -4385,7 +5016,9 @@ document.addEventListener('click', async e => {
     case 'gd-save-folder': await saveGoogleDriveFolder(); return;
     case 'gd-refresh': await loadGoogleDriveStatus(true); return;
     case 'export-report-csv': exportReportsCSV(); return;
+    case 'export-report-xlsx': exportReportsXLSX(); return;
     case 'export-invoices-csv': exportInvoicesCSV(); return;
+    case 'export-invoices-xlsx': exportInvoicesXLSX(); return;
     case 'export-invoices-pdf': exportInvoicesPDF(); return;
     case 'export-report-pdf': exportReportsPDF(); return;
     case 'print-invoice': printInvoice(id); return;
@@ -4403,6 +5036,7 @@ document.addEventListener('click', async e => {
 /* ---------- form submit ---------- */
 function isISODate(s) { return /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')); }
 async function handleFormSubmit(type, fd, id) {
+  if (!guardPermission(typePermission(type))) return null;
   if (type === 'project') {
     const name = String(fd.get('name') || '').trim();
     const clientId = String(fd.get('clientId') || '');
@@ -4634,15 +5268,21 @@ async function handleFormSubmit(type, fd, id) {
     if (!name) { showToast(tr('Nama anggota tim wajib diisi.'), 'error'); return null; }
     const avatarId = findAvatar(fd.get('avatarId')) ? String(fd.get('avatarId')) : '';
     const photo = safePhoto(fd.get('photo'));
+    const systemRole = String(fd.get('systemRole') || '');
     if (api.enabled && api.user) {
+      if (!can('manageUsers')) { showToast(tr('Hanya CEO yang dapat mengelola anggota tim.'), 'error'); return null; }
       if (id) {
-        const res = await apiRequest(`/api/users/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name, position: role, email, avatarId: avatarId || undefined, photo }) });
+        const payload = { name, position: role, email, avatarId: avatarId || undefined, photo };
+        if (isCeoUser() && systemRole) payload.systemRole = systemRole;
+        const res = await apiRequest(`/api/users/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) });
         const body = await res.json().catch(() => ({}));
         if (!res.ok) { showToast(body.error || tr('Gagal memperbarui anggota.'), 'error'); return null; }
         await syncStateFromServer();
         return tr('Data anggota tim berhasil diperbarui.');
       }
-      const res = await apiRequest('/api/users', { method: 'POST', body: JSON.stringify({ name, position: role, email, avatarId: avatarId || undefined, photo }) });
+      const payload = { name, position: role, email, avatarId: avatarId || undefined, photo };
+      if (isCeoUser() && systemRole) payload.systemRole = systemRole;
+      const res = await apiRequest('/api/users', { method: 'POST', body: JSON.stringify(payload) });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) { showToast(body.error || tr('Gagal menambah anggota.'), 'error'); return null; }
       await syncStateFromServer();
@@ -4669,6 +5309,17 @@ document.addEventListener('submit', async e => {
     e.preventDefault();
     if (!target.reportValidity()) return;
     await handleLogin(target);
+    return;
+  }
+  if (target.id === 'register-form') {
+    e.preventDefault();
+    if (!target.reportValidity()) return;
+    await handleRegister(target);
+    return;
+  }
+  if (target.id === 'reminders-form') {
+    e.preventDefault();
+    saveReminders(new FormData(target));
     return;
   }
   if (target.id === 'password-form') {
@@ -4700,6 +5351,8 @@ document.addEventListener('submit', async e => {
 /* ---------- delete ---------- */
 async function deleteEntity(entity, id) {
   if (!id) return;
+  const entityPerm = entity === 'member' ? 'manageUsers' : (entity === 'invoice' || entity === 'expense') ? 'manageFinance' : 'manageOperations';
+  if (!guardPermission(entityPerm, entity === 'member' ? 'Hanya CEO yang dapat menghapus anggota.' : undefined)) return;
   if (entity === 'project') {
     const p = projectById(id);
     if (!p) return;
@@ -5000,6 +5653,21 @@ window.addEventListener('hashchange', () => {
     fn();
   }
 });
+
+let clientErrorCount = 0;
+function reportClientError(message, stack) {
+  if (!api.enabled || !api.user || clientErrorCount >= 10) return;
+  clientErrorCount += 1;
+  try {
+    fetch('/api/client-errors', {
+      method: 'POST', keepalive: true,
+      headers: { 'Content-Type': 'application/json', ...(api.token ? { Authorization: 'Bearer ' + api.token } : {}) },
+      body: JSON.stringify({ message: String(message || 'Kesalahan browser').slice(0, 500), stack: String(stack || '').slice(0, 2000), path: (location.hash || location.pathname || '').slice(0, 300) })
+    }).catch(() => {});
+  } catch (err) { /* noop */ }
+}
+window.addEventListener('error', e => reportClientError(e.message || 'Error', e.error && e.error.stack));
+window.addEventListener('unhandledrejection', e => { const r = e.reason; reportClientError(r && r.message ? r.message : String(r), r && r.stack); });
 
 async function bootApp() {
   syncLangLocale();
