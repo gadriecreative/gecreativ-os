@@ -3330,7 +3330,7 @@ function renderOwnerPage() {
       <div class="settings-body">
         <div class="toolbar" style="margin-bottom:12px">
           <div class="toolbar-right" style="width:100%">
-            <span class="input-ic-wrap">${icon('search', 15)}<input id="owner-search" class="filter-input" type="search" placeholder="${esc(tr('Cari studio, CEO, atau email...'))}" value="${esc(ui.ownerQuery || '')}" data-filter="ownerQuery" aria-label="${esc(tr('Cari studio'))}" /></span>
+            <span class="input-ic-wrap">${icon('search', 15)}<input id="owner-search" class="filter-input" style="min-width:250px" type="search" placeholder="${esc(tr('Cari studio, CEO, atau email...'))}" value="${esc(ui.ownerQuery || '')}" data-filter="ownerQuery" aria-label="${esc(tr('Cari studio'))}" /></span>
             <select class="filter-select" data-filter="ownerSort" aria-label="${esc(tr('Urutkan studio'))}">${options([
               { value: 'activity', label: tr('Aktivitas terbaru') },
               { value: 'members', label: tr('Anggota terbanyak') },
