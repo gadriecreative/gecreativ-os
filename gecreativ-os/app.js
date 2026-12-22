@@ -3732,7 +3732,7 @@ function renderProjectDrawer(id) {
           <div class="detail-box"><span>${esc(tr('Tenggat'))}</span><b title="${fmtMedium(p.deadline)}">${dateLabel(endD)}</b></div>
           <div class="detail-box"><span>${esc(tr('Nilai proyek'))}</span><b>${fmtRp(p.budget)}</b></div>
           <div class="detail-box"><span>${esc(tr('Mulai'))}</span><b>${dateLabel(startD)}</b></div>
-          <div class="detail-box"><span>${esc(tr('Tim proyek'))}</span><div class="avatar-stack">${avatarStack(p.team, 'sm', 4)}</div></div>
+          <div class="detail-box"><span>${esc(tr('Tim proyek'))}</span>${avatarStack(p.team, 'sm', 4)}</div>
         </div>
         <div class="drawer-desc">${esc(p.description || tr('Belum ada deskripsi proyek.'))}</div>
         <div class="drawer-section-head"><h4>${esc(tr('Tugas proyek'))}</h4><span>${doneCount}/${tasks.length} ${esc(tr('selesai'))}</span></div>

@@ -657,7 +657,10 @@ textarea.input{height:auto;min-height:86px;padding:11px 13px;resize:vertical;lin
 .detail-box{background:#fff;border:1px solid var(--line);border-radius:12px;padding:11px 12px;min-width:0}
 .detail-box span{display:block;font-size:10.5px;color:var(--muted);letter-spacing:.02em}
 .detail-box b{display:block;font-size:12.5px;font-weight:600;margin-top:3px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.detail-box .avatar-stack{margin-top:5px}
+.detail-box .avatar-stack{display:flex;align-items:center;margin-top:5px}
+.detail-box .avatar-stack .avatar{display:inline-grid;margin-left:-7px}
+.detail-box .avatar-stack .avatar:first-child{margin-left:0}
+.detail-box .avatar-stack .avatar-more{display:inline;margin-left:6px}
 .drawer-desc{font-size:12.5px;color:var(--muted);line-height:1.6;background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 13px;margin-bottom:18px}
 .drawer-section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:18px 2px 9px}
 .drawer-section-head h4{font-size:12.5px;font-weight:700;letter-spacing:-.005em}
