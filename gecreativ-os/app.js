@@ -3411,6 +3411,27 @@ function renderSettingsPage() {
           ` : ''}
         </div>
       </section>
+      <section class="card settings-integrations">
+        <div class="card-head"><div><h3>${esc(tr('Integrasi'))}</h3><p class="card-sub">${esc(tr('Hubungkan layanan eksternal. Saat ini mendukung Google Drive untuk lampiran file.'))}</p></div></div>
+        <div class="settings-body">
+          <div class="data-stats" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+            <div class="detail-box"><span>${esc(tr('Google Drive'))}</span><b>${gdStatus.configured ? (gdStatus.connected ? esc(tr('Terhubung')) : esc(tr('Belum terhubung'))) : esc(tr('Belum aktif'))}</b></div>
+            ${gdStatus.accountEmail ? `<div class="detail-box"><span>${esc(tr('Akun'))}</span><b>${esc(gdStatus.accountEmail)}</b></div>` : ''}
+          </div>
+          ${!gdStatus.configured ? `
+          <p class="form-note" style="margin:0">${esc(tr('Google Drive belum diaktifkan di ruang kerja ini. Hubungi pengelola aplikasi untuk mengaktifkannya.'))}</p>` : ''}
+          ${gdStatus.configured ? `
+          <div class="form-grid" style="margin-bottom:10px">
+            ${formField(tr('Folder ID Google Drive (opsional)'), `<input class="input" id="gd-folder-input" type="text" value="${esc(gdStatus.folderId || '')}" placeholder="${esc(tr('Kosongkan untuk root My Drive'))}" />`)}
+          </div>
+          <div class="data-actions" style="margin-bottom:12px">
+            <button type="button" class="btn btn-ghost btn-sm" data-action="gd-save-folder">${icon('check', 14)} ${esc(tr('Simpan folder'))}</button>
+            ${gdStatus.connected ? `<button type="button" class="btn btn-ghost btn-sm" data-action="gd-disconnect">${icon('x', 14)} ${esc(tr('Putuskan'))}</button>` : `<button type="button" class="btn btn-primary btn-sm" data-action="gd-connect">${icon('upload', 14)} ${esc(tr('Hubungkan Google Drive'))}</button>`}
+            <button type="button" class="btn btn-ghost btn-sm" data-action="gd-refresh">${icon('repeat', 14)} ${esc(tr('Segarkan status'))}</button>
+          </div>` : ''}
+          ${gdStatus.configured ? `<p class="form-note" style="margin:0">${esc(tr('Setelah terhubung, tombol "Unggah ke Google Drive" muncul di detail proyek untuk lampiran.'))}</p>` : ''}
+        </div>
+      </section>
       <section class="card" style="grid-column:1 / -1">
         <div class="card-head"><div><h3>${esc(tr('Pengingat otomatis'))}</h3><p class="card-sub">${esc(tr('Server memeriksa invoice jatuh tempo dan tenggat tugas secara berkala. Hasilnya muncul di lonceng notifikasi.'))}</p></div></div>
         <div class="settings-body">
@@ -3427,27 +3448,6 @@ function renderSettingsPage() {
             ${can('manageReminders') ? `<button type="button" class="btn btn-ghost btn-sm" data-action="run-reminders">${icon('repeat', 14)} ${esc(tr('Jalankan sekarang'))}</button>` : ''}
           </div>
           <p class="form-note" style="margin:8px 0 0">${esc(tr('Pengingat dihitung otomatis setiap 30 menit dan saat server mulai. Notifikasi browser hanya tampil setelah Anda mengizinkannya.'))}</p>
-        </div>
-      </section>
-      <section class="card">
-        <div class="card-head"><div><h3>${esc(tr('Integrasi'))}</h3><p class="card-sub">${esc(tr('Hubungkan layanan eksternal. Saat ini mendukung Google Drive untuk lampiran file.'))}</p></div></div>
-        <div class="settings-body">
-          <div class="data-stats">
-            <div class="detail-box"><span>${esc(tr('Google Drive'))}</span><b>${gdStatus.configured ? (gdStatus.connected ? esc(tr('Terhubung')) : esc(tr('Belum terhubung'))) : esc(tr('Belum aktif'))}</b></div>
-            ${gdStatus.accountEmail ? `<div class="detail-box"><span>${esc(tr('Akun'))}</span><b>${esc(gdStatus.accountEmail)}</b></div>` : ''}
-          </div>
-          ${!gdStatus.configured ? `
-          <p class="form-note" style="margin:0">${esc(tr('Google Drive belum diaktifkan di ruang kerja ini. Hubungi pengelola aplikasi untuk mengaktifkannya.'))}</p>` : ''}
-          ${gdStatus.configured ? `
-          <div class="form-grid" style="margin-bottom:10px">
-            ${formField(tr('Folder ID Google Drive (opsional)'), `<input class="input" id="gd-folder-input" type="text" value="${esc(gdStatus.folderId || '')}" placeholder="${esc(tr('Kosongkan untuk root My Drive'))}" />`)}
-          </div>
-          <div class="data-actions" style="margin-bottom:12px">
-            <button type="button" class="btn btn-ghost btn-sm" data-action="gd-save-folder">${icon('check', 14)} ${esc(tr('Simpan folder'))}</button>
-            ${gdStatus.connected ? `<button type="button" class="btn btn-ghost btn-sm" data-action="gd-disconnect">${icon('x', 14)} ${esc(tr('Putuskan'))}</button>` : `<button type="button" class="btn btn-primary btn-sm" data-action="gd-connect">${icon('upload', 14)} ${esc(tr('Hubungkan Google Drive'))}</button>`}
-            <button type="button" class="btn btn-ghost btn-sm" data-action="gd-refresh">${icon('repeat', 14)} ${esc(tr('Segarkan status'))}</button>
-          </div>` : ''}
-          ${gdStatus.configured ? `<p class="form-note" style="margin:0">${esc(tr('Setelah terhubung, tombol "Unggah ke Google Drive" muncul di detail proyek untuk lampiran.'))}</p>` : ''}
         </div>
       </section>
       <section class="card" style="grid-column:1 / -1">
