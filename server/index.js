@@ -10,9 +10,11 @@ const {
 const auth = require('./auth');
 
 const APP_ORIGIN = process.env.APP_ORIGIN || 'http://127.0.0.1:4173';
-const MAX_BODY = 10 * 1024 * 1024;
+const MAX_BODY = 35 * 1024 * 1024;
 const SERVER_STARTED_AT = new Date().toISOString();
 const metrics = { requests: 0, apiRequests: 0, apiMs: 0, errors: 0 };
+const UPLOADS_DIR = path.resolve(path.dirname(dbPath), 'uploads');
+try { fs.mkdirSync(UPLOADS_DIR, { recursive: true }); } catch (e) { /* noop */ }
 
 const GD_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
 const GD_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || '';
@@ -172,6 +174,7 @@ function mapStateWithUsers(wsId, data) {
   next.team = users.map(toUserTeamShape);
   if (!next.reminders || typeof next.reminders !== 'object') next.reminders = { enabled: true, daysBefore: 3 };
   if (Array.isArray(next.projects)) next.projects.forEach(p => { if (p && !Array.isArray(p.attachments)) p.attachments = []; });
+  if (!Array.isArray(next.deliverables)) next.deliverables = [];
   return next;
 }
 
@@ -536,6 +539,19 @@ const server = http.createServer(async (req, res) => {
   const reqStarted = Date.now();
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = url.pathname;
+  if (pathname.startsWith('/uploads/') && req.method === 'GET') {
+    const name = path.basename(pathname);
+    const filePath = path.join(UPLOADS_DIR, name);
+    if (filePath.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+      const ext = path.extname(filePath).toLowerCase();
+      const content = fs.readFileSync(filePath);
+      res.writeHead(200, { 'Content-Type': (MIME && MIME[ext]) || 'application/octet-stream', 'Content-Length': content.length, 'Cache-Control': 'public, max-age=31536000' });
+      res.end(content);
+      return;
+    }
+    sendText(res, 404, 'Not found');
+    return;
+  }
   res.on('finish', () => {
     metrics.requests += 1;
     if (pathname.startsWith('/api/')) {
@@ -734,6 +750,28 @@ const server = http.createServer(async (req, res) => {
       if (!authInfo) return;
       auth.revokeOtherSessions(authInfo.user.id, authInfo.session.id);
       sendJson(res, 200, { ok: true }, cors);
+      return;
+    }
+
+    if (pathname === '/api/uploads' && req.method === 'POST') {
+      const authInfo = requireAuth(req, res);
+      if (!authInfo) return;
+      let body;
+      try { body = await readBody(req); }
+      catch (err) { sendJson(res, 400, { error: 'Data unggahan tidak valid.' }, cors); return; }
+      const rawName = String(body.filename || 'file');
+      const ext = path.extname(rawName).toLowerCase().replace(/[^.a-z0-9]/g, '');
+      const data = body.data;
+      if (typeof data !== 'string' || !data) { sendJson(res, 400, { error: 'File wajib diisi.' }, cors); return; }
+      let buffer;
+      try { buffer = Buffer.from(data, 'base64'); }
+      catch (err) { sendJson(res, 400, { error: 'File tidak valid.' }, cors); return; }
+      if (!buffer.length) { sendJson(res, 400, { error: 'File kosong.' }, cors); return; }
+      if (buffer.length > 25 * 1024 * 1024) { sendJson(res, 413, { error: 'File maksimal 25 MB.' }, cors); return; }
+      const storedName = crypto.randomUUID() + (ext || '');
+      try { fs.writeFileSync(path.join(UPLOADS_DIR, storedName), buffer); }
+      catch (err) { sendJson(res, 500, { error: 'Gagal menyimpan file.' }, cors); return; }
+      sendJson(res, 200, { url: '/uploads/' + storedName, name: path.basename(rawName), size: buffer.length }, cors);
       return;
     }
 

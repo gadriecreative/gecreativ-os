@@ -3711,6 +3711,44 @@ function renderDrawer() {
   return '';
 }
 
+function deliverableStatusOptions(current) {
+  return [
+    ['draft', tr('Draf')], ['review', tr('Menunggu review')], ['approved', tr('Disetujui')], ['revision', tr('Revisi')]
+  ].map(([v, l]) => `<option value="${v}"${v === current ? ' selected' : ''}>${esc(l)}</option>`).join('');
+}
+function renderDeliverableList(p) {
+  const items = projectDeliverables(p.id);
+  if (!items.length) return `<div class="drawer-empty">${esc(tr('Belum ada hasil proyek.'))}</div>`;
+  return items.map(d => `
+    <div class="deliverable-item">
+      <div class="deliverable-main">
+        <span class="deliverable-icon">${icon(d.type === 'link' ? 'link' : 'fileText', 14)}</span>
+        <div>
+          <a class="deliverable-name" href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.name)} <span class="deliverable-version">v${d.version}</span></a>
+          <div class="deliverable-meta">${d.type === 'file' && d.size ? esc(formatBytes(d.size)) + ' · ' : ''}${esc(d.createdBy ? (teamById(d.createdBy)?.name || '') : '')}${d.createdBy ? ' · ' : ''}${fmtShort(d.createdAt)}</div>
+          ${d.notes ? `<div class="deliverable-notes">${esc(d.notes)}</div>` : ''}
+        </div>
+      </div>
+      <div class="deliverable-actions">
+        ${canManageDeliverables(p) ? `<select class="input input-sm deliverable-status" data-deliverable-id="${d.id}">${deliverableStatusOptions(d.status)}</select>` : `<span class="pill ${d.status === 'approved' ? 'green' : d.status === 'review' ? 'amber' : d.status === 'revision' ? 'red' : 'gray'}">${esc(tr(d.status === 'approved' ? 'Disetujui' : d.status === 'review' ? 'Menunggu review' : d.status === 'revision' ? 'Revisi' : 'Draf'))}</span>`}
+        ${canManageDeliverables(p) ? `<button type="button" class="icon-btn sm" data-action="delete-deliverable" data-id="${d.id}" title="${esc(tr('Hapus'))}">${icon('trash', 13)}</button>` : ''}
+      </div>
+    </div>`).join('');
+}
+function projectDeliverables(projectId) {
+  return (state.deliverables || []).filter(d => d.projectId === projectId).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '') || (b.version || 0) - (a.version || 0));
+}
+function nextDeliverableVersion(projectId, name) {
+  const existing = (state.deliverables || []).filter(d => d.projectId === projectId && d.name === name);
+  if (!existing.length) return 1;
+  return Math.max(...existing.map(d => Number(d.version) || 1)) + 1;
+}
+function canManageDeliverables(p) {
+  if (!api.enabled) return true;
+  if (!api.user) return false;
+  if (can('manageOperations')) return true;
+  return !!(p && Array.isArray(p.team) && p.team.includes(api.user.id));
+}
 function renderProjectDrawer(id) {
   const p = projectById(id);
   if (!p) return '';
@@ -3778,6 +3816,9 @@ function renderProjectDrawer(id) {
         <div class="drawer-section-head"><h4>${esc(tr('Tugas proyek'))}</h4><span>${doneCount}/${tasks.length} ${esc(tr('selesai'))}</span></div>
         <div class="dtask-list">${taskRows || `<div class="drawer-empty">${esc(tr('Belum ada tugas. Tambahkan tugas pertama untuk proyek ini.'))}</div>`}</div>
         ${invs.length ? `<div class="drawer-section-head"><h4>${esc(tr('Invoice terkait'))}</h4><span>${invs.length} ${esc(tr('invoice'))}</span></div>${invoiceRows}` : ''}
+        <div class="drawer-section-head"><h4>${esc(tr('Hasil proyek'))}</h4><span>${projectDeliverables(p.id).length} ${esc(tr('hasil'))}</span></div>
+        <div class="deliverable-list">${renderDeliverableList(p)}</div>
+        ${canManageDeliverables(p) ? `<div class="data-actions" style="margin-top:8px"><button type="button" class="btn btn-ghost btn-sm" data-action="open-modal" data-modal="deliverable" data-project-id="${p.id}">${icon('plus', 14)} ${esc(tr('Tambah hasil'))}</button></div>` : ''}
         <div class="drawer-section-head"><h4>${esc(tr('Lampiran'))}</h4><span>${(p.attachments || []).length} ${esc(tr('file'))}</span></div>
         <div class="attachment-list">${(p.attachments || []).map(a => `<a class="attachment-item" href="${esc(a.url)}" target="_blank" rel="noopener">${icon('fileText', 14)} ${esc(a.name)}</a>`).join('') || `<div class="drawer-empty">${esc(tr('Belum ada lampiran.'))}</div>`}</div>
         ${api.enabled && api.user ? `<div class="data-actions" style="margin-top:10px"><button type="button" class="btn btn-ghost btn-sm" data-action="upload-drive-attachment" data-id="${p.id}">${icon('upload', 14)} ${esc(tr('Unggah ke Google Drive'))}</button><input id="drive-upload-input" type="file" hidden /></div>` : ''}
@@ -3785,6 +3826,37 @@ function renderProjectDrawer(id) {
     </aside>`;
 }
 
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => { const r = String(reader.result || ''); resolve(r.includes(',') ? r.split(',')[1] : r); };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+function renderDeliverableModal() {
+  const pid = ui.modal.projectId || '';
+  const p = projectById(pid);
+  return modalShell('deliverable', '', tr('Hasil proyek'), tr('Tambah hasil proyek'), tr('Simpan'), `
+    <div class="form-grid">
+      ${formField(tr('Jenis'), `<select class="input" name="type"><option value="file">${esc(tr('File'))}</option><option value="link">${esc(tr('Link'))}</option></select>`)}
+      ${formField(tr('Nama hasil'), `<input class="input" name="name" required placeholder="${esc(tr('Contoh: Desain feed Januari'))}" />`)}
+      ${formField(tr('Versi'), `<input class="input" name="version" type="number" min="1" placeholder="${esc(tr('Otomatis jika kosong'))}" />`)}
+      ${formField(tr('Status'), `<select class="input" name="status">${deliverableStatusOptions('draft')}</select>`)}
+    </div>
+    ${formField(tr('File'), `<input class="input" name="file" type="file" />`, '', tr('Maksimal 25 MB.'))}
+    ${formField(tr('Link'), `<input class="input" name="url" type="url" placeholder="https://..." />`)}
+    ${formField(tr('Catatan'), `<textarea class="input" name="notes" rows="3" placeholder="${esc(tr('Catatan revisi atau keterangan hasil'))}"></textarea>`)}
+  `, '');
+}
 function renderClientDrawer(id) {
   const c = clientById(id);
   if (!c) return '';
@@ -3904,6 +3976,7 @@ function renderModal() {
     case 'lead': return renderLeadModal();
     case 'offer': return renderOfferModal();
     case 'team': return renderTeamModal();
+    case 'deliverable': return renderDeliverableModal();
     case 'owner-studio': return renderOwnerStudioModal();
     default: return '';
   }
@@ -4587,7 +4660,7 @@ function emptyData() {
   return {
     version: DATA_VERSION,
     profile: { name: 'Raka Pratama', role: 'Studio Lead', studio: 'GECREATIV', avatarId: DEFAULT_AVATAR_ID, photo: '' },
-    team: [], clients: [], projects: [], tasks: [], invoices: [], expenses: [], events: [], leads: [], offers: [],
+    team: [], clients: [], projects: [], tasks: [], invoices: [], expenses: [], events: [], leads: [], offers: [], deliverables: [],
     reminders: { enabled: true, daysBefore: 3 }
   };
 }
@@ -4616,9 +4689,9 @@ function normalizeState(raw) {
   if (!isObj(raw)) return null;
   const src0 = isObj(raw.data) ? raw.data : raw;
   if (!isObj(src0) || ![1, DATA_VERSION].includes(Number(src0.version))) return null;
-  const src = { ...src0, leads: Array.isArray(src0.leads) ? src0.leads : [], offers: Array.isArray(src0.offers) ? src0.offers : [] };
+  const src = { ...src0, leads: Array.isArray(src0.leads) ? src0.leads : [], offers: Array.isArray(src0.offers) ? src0.offers : [], deliverables: Array.isArray(src0.deliverables) ? src0.deliverables : [] };
   const remSrc = isObj(src0.reminders) ? src0.reminders : {};
-  const keys = ['team', 'clients', 'projects', 'tasks', 'invoices', 'expenses', 'events', 'leads', 'offers'];
+  const keys = ['team', 'clients', 'projects', 'tasks', 'invoices', 'expenses', 'events', 'leads', 'offers', 'deliverables'];
   if (!keys.every(k => Array.isArray(src[k]))) return null;
   if (keys.some(k => src[k].some(x => !isObj(x) || typeof x.id !== 'string' || !x.id))) return null;
   const str = (v, d = '') => (v == null ? d : String(v));
@@ -4688,7 +4761,13 @@ function normalizeState(raw) {
         projectId: str(o.projectId), invoiceId: str(o.invoiceId), category: CATEGORIES.includes(o.category) ? o.category : 'Lainnya',
         status, issued: day(o.issued, today), validUntil: day(o.validUntil, today), notes: str(o.notes), items
       };
-    })
+    }),
+    deliverables: src.deliverables.map(d => ({
+      id: d.id, projectId: str(d.projectId), type: d.type === 'link' ? 'link' : 'file', name: str(d.name, 'Hasil'),
+      url: str(d.url), version: Number.isFinite(Number(d.version)) ? Number(d.version) : 1,
+      status: ['draft', 'review', 'approved', 'revision'].includes(d.status) ? d.status : 'draft',
+      notes: str(d.notes), createdBy: str(d.createdBy), createdAt: day(d.createdAt, today), size: num(d.size)
+    }))
   };
 }
 function exportData() {
@@ -5169,6 +5248,14 @@ document.addEventListener('click', async e => {
     case 'open-modal': openModalFromTrigger(trigger); return;
     case 'close-modal': ui.modal = null; render(); return;
     case 'close-drawer': ui.drawer = null; render(); return;
+    case 'delete-deliverable': {
+      const d = (state.deliverables || []).find(x => x.id === id);
+      if (!d) return;
+      if (!confirm(tr('Hapus hasil “{name}”? Tindakan ini tidak dapat dibatalkan.', { name: d.name }))) return;
+      state.deliverables = (state.deliverables || []).filter(x => x.id !== id);
+      save(); render(); showToast(tr('Hasil proyek dihapus.'));
+      return;
+    }
     case 'set-project-filter': ui.projectFilter = trigger.dataset.value || 'semua'; render(); return;
     case 'set-invoice-filter': ui.invoiceFilter = trigger.dataset.value || 'semua'; render(); return;
     case 'clear-project-filters': ui.projectFilter = 'semua'; ui.projectQuery = ''; render(); return;
@@ -5286,6 +5373,45 @@ async function handleFormSubmit(type, fd, id) {
     state.projects.push({ id: uid('p'), ...data });
     ui.projectFilter = 'semua'; ui.projectQuery = '';
     return tr('Proyek baru berhasil dibuat.');
+  }
+
+  if (type === 'deliverable') {
+    const projectId = String(ui.modal && ui.modal.projectId || '');
+    const p = projectById(projectId);
+    if (!p) { showToast(tr('Proyek tidak ditemukan.'), 'error'); return null; }
+    if (!canManageDeliverables(p)) { showToast(tr('Anda tidak dapat menambah hasil proyek ini.'), 'error'); return null; }
+    const kind = String(fd.get('type') || 'file') === 'link' ? 'link' : 'file';
+    const name = String(fd.get('name') || '').trim();
+    if (!name) { showToast(tr('Nama hasil wajib diisi.'), 'error'); return null; }
+    let url = '';
+    let size = 0;
+    if (kind === 'file') {
+      const file = fd.get('file');
+      if (!file || !file.name) { showToast(tr('Pilih file hasil.'), 'error'); return null; }
+      if (file.size > 25 * 1024 * 1024) { showToast(tr('File maksimal 25 MB.'), 'error'); return null; }
+      if (api.enabled) {
+        try {
+          const base64 = await fileToBase64(file);
+          const res = await apiRequest('/api/uploads', { method: 'POST', body: JSON.stringify({ filename: file.name, contentType: file.type || 'application/octet-stream', data: base64 }) });
+          if (!res.ok) { const b = await res.json().catch(() => ({})); showToast(b.error || tr('Gagal mengunggah file.'), 'error'); return null; }
+          const body = await res.json();
+          url = body.url; size = body.size || file.size;
+        } catch (err) { showToast(tr('Gagal mengunggah file.'), 'error'); return null; }
+      } else {
+        url = await fileToDataUrl(file); size = file.size;
+      }
+    } else {
+      url = String(fd.get('url') || '').trim();
+      if (!/^https?:\/\//i.test(url)) { showToast(tr('Link harus diawali http:// atau https://.'), 'error'); return null; }
+    }
+    const versionRaw = String(fd.get('version') || '').trim();
+    const version = versionRaw ? Math.max(1, Number(versionRaw) || 1) : nextDeliverableVersion(projectId, name);
+    const status = String(fd.get('status') || 'draft');
+    const notes = String(fd.get('notes') || '').trim();
+    const createdBy = api.enabled && api.user ? api.user.id : '';
+    state.deliverables.push({ id: uid('d'), projectId, type: kind, name, url, version, status: ['draft','review','approved','revision'].includes(status) ? status : 'draft', notes, createdBy, createdAt: todayISO(), size });
+    ui.modal = null;
+    return tr('Hasil proyek berhasil ditambahkan.');
   }
 
   if (type === 'client') {
@@ -5737,6 +5863,11 @@ document.addEventListener('change', async e => {
     const projectId = el.dataset.projectId || '';
     el.value = '';
     await uploadToGoogleDrive(file, projectId);
+    return;
+  }
+  if (el && el.classList && el.classList.contains('deliverable-status')) {
+    const d = (state.deliverables || []).find(x => x.id === el.dataset.deliverableId);
+    if (d) { d.status = el.value; save(); render(); showToast(tr('Status hasil diperbarui.')); }
     return;
   }
   if (el && el.tagName === 'SELECT' && el.dataset && el.dataset.filter) {
