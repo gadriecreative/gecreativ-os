@@ -1490,7 +1490,7 @@ const ui = {
   authMode: 'login',
   auditFilter: 'semua',
   monitorData: null, monitorLoading: false, auditData: null, auditLoading: false,
-  ownerData: null, ownerLoading: false,
+  ownerData: null, ownerLoading: false, ownerQuery: '', ownerSort: 'activity',
   notifPanel: false,
   chartRange: 6
 };
@@ -3293,7 +3293,14 @@ function renderOwnerPage() {
   if (!ui.ownerData && !ui.ownerLoading) loadOwnerData();
   const o = ui.ownerData;
   if (!o) return `<div class="page-head"><div><span class="eyebrow">${esc(tr('Pemilik aplikasi'))}</span><h1>${heading('owner')}</h1><p class="lead">${esc(tr('Memuat daftar studio...'))}</p></div></div><section class="card"><div class="empty"><p>${esc(tr('Memuat data studio...'))}</p></div></section>`;
-  const list = o.workspaces || [];
+  const all = o.workspaces || [];
+  const q = (ui.ownerQuery || '').trim().toLowerCase();
+  let list = q ? all.filter(w => [w.name, w.slug, w.ownerName, w.ownerEmail, w.lastActivitySummary, w.lastLoginBy].join(' ').toLowerCase().includes(q)) : all;
+  const sortKey = ui.ownerSort || 'activity';
+  if (sortKey === 'members') list = list.slice().sort((a, b) => b.memberCount - a.memberCount || a.name.localeCompare(b.name));
+  else if (sortKey === 'logins') list = list.slice().sort((a, b) => b.loginUsers - a.loginUsers || a.name.localeCompare(b.name));
+  else if (sortKey === 'name') list = list.slice().sort((a, b) => a.name.localeCompare(b.name));
+  else list = list.slice().sort((a, b) => String(b.lastActivityAt || '').localeCompare(String(a.lastActivityAt || '')));
   const s = o.summary || {};
   const rows = list.map(w => `<tr>
     <td><div class="cell-client">${esc(w.name)}</div><div class="cell-project">${esc(w.slug)} · ${esc(tr('Dibuat'))} ${esc(fmtDateTime(w.createdAt))}</div></td>
@@ -3321,7 +3328,19 @@ function renderOwnerPage() {
     <section class="card">
       <div class="card-head"><div><h3>${esc(tr('Semua studio'))}</h3><p class="card-sub">${esc(tr('Jumlah anggota, pengguna yang pernah login, aktivitas terakhir, dan status tiap studio. Klik Segarkan untuk data terbaru.'))}</p></div></div>
       <div class="settings-body">
-        ${list.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>${esc(tr('Studio'))}</th><th>${esc(tr('CEO'))}</th><th>${esc(tr('Anggota'))}</th><th>${esc(tr('Pemakai aplikasi'))}</th><th>${esc(tr('Proyek'))}</th><th>${esc(tr('Aktivitas terakhir'))}</th><th>${esc(tr('Status'))}</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="empty"><span class="empty-ic">${icon('layers', 20)}</span><h4>${esc(tr('Belum ada studio'))}</h4><p>${esc(tr('Studio baru akan muncul di sini setelah mendaftar.'))}</p></div>`}
+        <div class="toolbar" style="margin-bottom:12px">
+          <div class="toolbar-right" style="width:100%">
+            <span class="input-ic-wrap">${icon('search', 15)}<input id="owner-search" class="filter-input" type="search" placeholder="${esc(tr('Cari studio, CEO, atau email...'))}" value="${esc(ui.ownerQuery || '')}" data-filter="ownerQuery" aria-label="${esc(tr('Cari studio'))}" /></span>
+            <select class="filter-select" data-filter="ownerSort" aria-label="${esc(tr('Urutkan studio'))}">${options([
+              { value: 'activity', label: tr('Aktivitas terbaru') },
+              { value: 'members', label: tr('Anggota terbanyak') },
+              { value: 'logins', label: tr('Pemakai terbanyak') },
+              { value: 'name', label: tr('Nama studio (A–Z)') }
+            ], sortKey)}</select>
+            ${q || sortKey !== 'activity' ? `<button type="button" class="btn btn-ghost btn-sm" data-action="clear-owner-filters">${esc(tr('Reset'))}</button>` : ''}
+          </div>
+        </div>
+        ${list.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>${esc(tr('Studio'))}</th><th>${esc(tr('CEO'))}</th><th>${esc(tr('Anggota'))}</th><th>${esc(tr('Pemakai aplikasi'))}</th><th>${esc(tr('Proyek'))}</th><th>${esc(tr('Aktivitas terakhir'))}</th><th>${esc(tr('Status'))}</th></tr></thead><tbody>${rows}</tbody></table></div>` : all.length ? `<div class="empty"><span class="empty-ic">${icon('search', 20)}</span><h4>${esc(tr('Studio tidak ditemukan'))}</h4><p>${esc(tr('Ubah kata kunci pencarian atau reset filter.'))}</p><button type="button" class="btn btn-ghost btn-sm" data-action="clear-owner-filters">${esc(tr('Reset filter'))}</button></div>` : `<div class="empty"><span class="empty-ic">${icon('layers', 20)}</span><h4>${esc(tr('Belum ada studio'))}</h4><p>${esc(tr('Studio baru akan muncul di sini setelah mendaftar.'))}</p></div>`}
       </div>
     </section>`;
 }
@@ -4942,6 +4961,7 @@ document.addEventListener('click', async e => {
     case 'export-audit': await exportAuditCSV(); return;
     case 'refresh-monitor': ui.monitorData = null; ui.monitorLoading = false; render(); return;
     case 'refresh-owner': ui.ownerData = null; ui.ownerLoading = false; render(); return;
+    case 'clear-owner-filters': ui.ownerQuery = ''; ui.ownerSort = 'activity'; render(); return;
     case 'set-lang': setLang(trigger.dataset.value); return;
     case 'set-avatar': {
       const avatarId = trigger.dataset.value;
