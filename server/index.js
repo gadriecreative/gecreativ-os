@@ -790,6 +790,10 @@ const server = http.createServer(async (req, res) => {
             sendJson(res, 403, { error: 'Peran Anda tidak dapat mengubah pengaturan pengingat.' }, cors);
             return;
           }
+          if (key === 'profile' && !isCeo) {
+            sendJson(res, 403, { error: 'Hanya CEO yang dapat mengubah profil studio.' }, cors);
+            return;
+          }
         }
         if (!isCeo && changedKeys.length) {
           const d = body.data;

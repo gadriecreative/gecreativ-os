@@ -780,7 +780,8 @@ const ICONS = {
   target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
   bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
   activity: '<path d="M3 12h4l2 7 4-14 2 7h6"/>',
-  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>'
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>',
+  lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'
 };
 function icon(name, size = 18, cls = '') {
   return `<svg class="ic ${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ICONS.target}</svg>`;
@@ -3494,6 +3495,8 @@ function renderMonitorPage() {
 /* ---------- pengaturan page ---------- */
 function renderSettingsPage() {
   const p = state.profile;
+  const canManageStudio = isCeoUser();
+  const canManageIntegrations = can('integrations');
   const hasPhoto = isPhotoData(p.photo);
   const counts = [
     [tr('Lead'), state.leads.length], [tr('Klien'), state.clients.length], [tr('Proyek'), state.projects.length], [tr('Penawaran'), state.offers.length],
@@ -3509,7 +3512,8 @@ function renderSettingsPage() {
     </div>
     <div class="settings-grid">
       <section class="card">
-        <div class="card-head"><div><h3>${esc(tr('Profil studio'))}</h3><p class="card-sub">${esc(tr('Nama ini tampil di sidebar dan sapaan dashboard.'))}</p></div></div>
+        <div class="card-head"><div><h3>${esc(tr('Profil studio'))}</h3><p class="card-sub">${esc(tr('Profil bersama ruang kerja studio. Hanya CEO yang dapat mengubahnya.'))}</p></div></div>
+        ${canManageStudio ? `
         <form id="settings-form" class="settings-body">
           <div class="form-grid">
             ${formField(tr('Nama lengkap'), `<input class="input" name="name" type="text" required value="${esc(p.name)}" />`, 'span-2', '', true)}
@@ -3517,10 +3521,19 @@ function renderSettingsPage() {
             ${formField(tr('Nama studio'), `<input class="input" name="studio" type="text" value="${esc(p.studio || 'GECREATIV')}" placeholder="GECREATIV" />`)}
           </div>
           <div class="settings-actions"><button type="submit" class="btn btn-primary">${icon('check', 15)} ${esc(tr('Simpan profil'))}</button></div>
-        </form>
+        </form>` : `
+        <div class="settings-body">
+          <div class="data-stats">
+            <div class="detail-box"><span>${esc(tr('Nama lengkap'))}</span><b>${esc(p.name)}</b></div>
+            <div class="detail-box"><span>${esc(tr('Jabatan'))}</span><b>${esc(p.role)}</b></div>
+            <div class="detail-box"><span>${esc(tr('Nama studio'))}</span><b>${esc(p.studio || 'GECREATIV')}</b></div>
+          </div>
+          <p class="form-note" style="margin:0;display:flex;align-items:center;gap:6px">${icon('lock', 14)} ${esc(tr('Profil studio terkunci. Hanya CEO yang dapat mengubahnya.'))}</p>
+        </div>`}
       </section>
       <section class="card">
-        <div class="card-head"><div><h3>${esc(tr('Avatar profil'))}</h3><p class="card-sub">${esc(tr('Ikon profil di sidebar. Pilih salah satu dari 6 avatar atau unggah foto sendiri.'))}</p></div></div>
+        <div class="card-head"><div><h3>${esc(tr('Avatar profil'))}</h3><p class="card-sub">${esc(tr('Avatar profil studio. Pilih salah satu dari 6 avatar atau unggah foto sendiri.'))}</p></div></div>
+        ${canManageStudio ? `
         <div class="settings-body">
           <div class="avatar-upload">
             <span class="avatar-preview"><img src="${esc(profileImageSrc(p))}" alt="" /></span>
@@ -3536,7 +3549,11 @@ function renderSettingsPage() {
           <div class="avatar-options compact">
             ${AVATAR_OPTIONS.map((a, i) => `<button type="button" class="avatar-option${!hasPhoto && safeAvatarId(p.avatarId) === a.id ? ' active' : ''}" data-action="set-avatar" data-value="${a.id}" aria-label="${esc(tr('Pilih avatar {n}', { n: i + 1 }))}"><img src="${a.src}" alt="" loading="lazy" /></button>`).join('')}
           </div>
-        </div>
+        </div>` : `
+        <div class="settings-body">
+          <span class="avatar-preview"><img src="${esc(profileImageSrc(p))}" alt="" /></span>
+          <p class="form-note" style="margin:0;display:flex;align-items:center;gap:6px">${icon('lock', 14)} ${esc(tr('Avatar profil studio terkunci. Hanya CEO yang dapat mengubahnya.'))}</p>
+        </div>`}
       </section>
       <section class="card settings-account">
         <div class="card-head"><div><h3>${esc(tr('Akun login'))}</h3><p class="card-sub">${esc(tr('Pengguna yang sedang masuk dan pengaturan kata sandi.'))}</p></div></div>
@@ -3562,9 +3579,10 @@ function renderSettingsPage() {
             <div class="detail-box"><span>${esc(tr('Google Drive'))}</span><b>${gdStatus.configured ? (gdStatus.connected ? esc(tr('Terhubung')) : esc(tr('Belum terhubung'))) : esc(tr('Belum aktif'))}</b></div>
             ${gdStatus.accountEmail ? `<div class="detail-box"><span>${esc(tr('Akun'))}</span><b>${esc(gdStatus.accountEmail)}</b></div>` : ''}
           </div>
-          ${!gdStatus.configured ? `
+          ${!canManageIntegrations ? `<p class="form-note" style="margin:0;display:flex;align-items:center;gap:6px">${icon('lock', 14)} ${esc(tr('Integrasi terkunci. Hanya CEO yang dapat mengubahnya.'))}</p>` : ''}
+          ${canManageIntegrations && !gdStatus.configured ? `
           <p class="form-note" style="margin:0">${esc(tr('Google Drive belum diaktifkan di ruang kerja ini. Hubungi pengelola aplikasi untuk mengaktifkannya.'))}</p>` : ''}
-          ${gdStatus.configured ? `
+          ${canManageIntegrations && gdStatus.configured ? `
           <div class="form-grid" style="margin-bottom:10px">
             ${formField(tr('Folder ID Google Drive (opsional)'), `<input class="input" id="gd-folder-input" type="text" value="${esc(gdStatus.folderId || '')}" placeholder="${esc(tr('Kosongkan untuk root My Drive'))}" />`)}
           </div>
@@ -3573,7 +3591,7 @@ function renderSettingsPage() {
             ${gdStatus.connected ? `<button type="button" class="btn btn-ghost btn-sm" data-action="gd-disconnect">${icon('x', 14)} ${esc(tr('Putuskan'))}</button>` : `<button type="button" class="btn btn-primary btn-sm" data-action="gd-connect">${icon('upload', 14)} ${esc(tr('Hubungkan Google Drive'))}</button>`}
             <button type="button" class="btn btn-ghost btn-sm" data-action="gd-refresh">${icon('repeat', 14)} ${esc(tr('Segarkan status'))}</button>
           </div>` : ''}
-          ${gdStatus.configured ? `<p class="form-note" style="margin:0">${esc(tr('Setelah terhubung, tombol "Unggah ke Google Drive" muncul di detail proyek untuk lampiran.'))}</p>` : ''}
+          ${canManageIntegrations && gdStatus.configured ? `<p class="form-note" style="margin:0">${esc(tr('Setelah terhubung, tombol "Unggah ke Google Drive" muncul di detail proyek untuk lampiran.'))}</p>` : ''}
         </div>
       </section>
       <section class="card" style="grid-column:1 / -1">
@@ -4403,6 +4421,7 @@ function saveReminders(fd) {
   showToast(tr('Pengaturan pengingat berhasil disimpan.'));
 }
 function saveProfile(fd) {
+  if (!isCeoUser()) { showToast(tr('Hanya CEO yang dapat mengubah profil studio.'), 'error'); return; }
   const name = String(fd.get('name') || '').trim();
   const role = String(fd.get('role') || '').trim();
   const studio = String(fd.get('studio') || '').trim();
@@ -5004,7 +5023,8 @@ document.addEventListener('click', async e => {
     'advance-lead': 'manageOperations', 'convert-lead': 'manageOperations', 'send-offer': 'manageOperations', 'reject-offer': 'manageOperations',
     'export-report-csv': 'exportReports', 'export-report-pdf': 'exportReports', 'export-report-xlsx': 'exportReports',
     'export-invoices-csv': 'exportReports', 'export-invoices-pdf': 'exportReports', 'export-invoices-xlsx': 'exportReports',
-    'export-data': 'resetData', 'import-data': 'resetData'
+    'export-data': 'resetData', 'import-data': 'resetData',
+    'gd-connect': 'integrations', 'gd-disconnect': 'integrations', 'gd-save-folder': 'integrations'
   };
   if (actionPerm[action] && !guardPermission(actionPerm[action])) return;
   if (action === 'accept-offer' && (!guardPermission('manageOperations') || !guardPermission('manageFinance'))) return;
@@ -5038,16 +5058,19 @@ document.addEventListener('click', async e => {
     case 'open-owner-studio': ui.modal = { type: 'owner-studio', id }; ui.ownerDetail = { id, loading: true, data: null }; render(); loadOwnerDetail(id); return;
     case 'set-lang': setLang(trigger.dataset.value); return;
     case 'set-avatar': {
+      if (!isCeoUser()) { showToast(tr('Hanya CEO yang dapat mengubah profil studio.'), 'error'); return; }
       const avatarId = trigger.dataset.value;
       if (findAvatar(avatarId)) updateProfile({ avatarId, photo: '' });
       return;
     }
     case 'upload-avatar-photo': {
+      if (!isCeoUser()) { showToast(tr('Hanya CEO yang dapat mengubah profil studio.'), 'error'); return; }
       const input = document.getElementById('avatar-photo-input');
       if (input) input.click();
       return;
     }
     case 'remove-avatar-photo': {
+      if (!isCeoUser()) { showToast(tr('Hanya CEO yang dapat mengubah profil studio.'), 'error'); return; }
       updateProfile({ photo: '' });
       showToast(tr('Foto profil dihapus. Avatar dipakai kembali.'));
       return;
