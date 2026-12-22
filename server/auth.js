@@ -78,6 +78,14 @@ function revokeAllUserSessions(userId) {
 
 const ROLES = ['ceo', 'manager', 'finance', 'employee'];
 
+function ownerEmail() {
+  return String(process.env.OWNER_EMAIL || 'gadriecreative@gmail.com').trim().toLowerCase();
+}
+function isOwnerEmail(email) {
+  const value = String(email || '').trim().toLowerCase();
+  return Boolean(value) && value === ownerEmail();
+}
+
 function permissionsFor(role) {
   const isCeo = role === 'ceo';
   return {
@@ -111,6 +119,7 @@ function publicUser(row) {
     workspaceId: row.workspace_id || '',
     workspaceName: row.workspace_name || '',
     workspaceSlug: row.workspace_slug || '',
+    isOwner: isOwnerEmail(row.email),
     permissions: permissionsFor(systemRole)
   };
 }
@@ -127,5 +136,6 @@ module.exports = {
   revokeAllUserSessions,
   publicUser,
   permissionsFor,
+  isOwnerEmail,
   ROLES
 };

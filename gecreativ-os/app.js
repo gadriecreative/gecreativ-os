@@ -650,6 +650,9 @@ const NAV = [
     { route: 'audit', label: 'Audit log', icon: 'shield', perm: 'viewAudit' },
     { route: 'monitor', label: 'Pemantauan', icon: 'activity', perm: 'viewMonitor' },
     { route: 'pengaturan', label: 'Pengaturan', icon: 'settings' }
+  ]},
+  { section: 'Pemilik aplikasi', items: [
+    { route: 'owner', label: 'Studio terdaftar', icon: 'layers', ownerOnly: true }
   ]}
 ];
 const ROLE_LABELS = { ceo: 'CEO', manager: 'Manajer', finance: 'Keuangan', employee: 'Anggota' };
@@ -659,7 +662,7 @@ const ROLE_HINTS = {
   finance: 'Hanya dapat mengubah invoice dan pengeluaran, serta mengekspor laporan. Data lain hanya dilihat.',
   employee: 'Hanya dapat mengubah data operasional. Data keuangan hanya dilihat.'
 };
-const ROUTES = ['dashboard', 'crm', 'klien', 'proyek', 'studio', 'penawaran', 'keuangan', 'laporan', 'tim', 'audit', 'monitor', 'pengaturan'];
+const ROUTES = ['dashboard', 'crm', 'klien', 'proyek', 'studio', 'penawaran', 'keuangan', 'laporan', 'tim', 'audit', 'monitor', 'pengaturan', 'owner'];
 const LEGACY_ROUTES = { tugas: ['studio', 'papan'], kalender: ['studio', 'kalender'] };
 const CATEGORIES = ['Brand Identity', 'Kampanye', 'Media Sosial', 'Website', 'Video', 'Desain Grafis', 'Lainnya'];
 const CAT_ICON = {
@@ -1487,6 +1490,7 @@ const ui = {
   authMode: 'login',
   auditFilter: 'semua',
   monitorData: null, monitorLoading: false, auditData: null, auditLoading: false,
+  ownerData: null, ownerLoading: false,
   notifPanel: false,
   chartRange: 6
 };
@@ -1760,7 +1764,7 @@ function renderShell() {
   const hasOverdue = overdueInvoices().length > 0;
 
   const nav = NAV.map(group => {
-    const items = group.items.filter(item => !item.perm || can(item.perm));
+    const items = group.items.filter(item => (!item.perm || can(item.perm)) && (!item.ownerOnly || isOwnerUser()));
     if (!items.length) return '';
     return `
     <div class="nav-group">
@@ -1932,7 +1936,8 @@ const HEADINGS = {
   tasks: { id: ['Papan', 'tugas.'], en: ['Task', 'board.'] },
   calendar: { id: ['Kalender', 'kerja.'], en: ['Work', 'calendar.'] },
   audit: { id: ['Audit', 'log.'], en: ['Audit', 'log.'] },
-  monitor: { id: ['Pemantauan', 'server.'], en: ['Server', 'monitoring.'] }
+  monitor: { id: ['Pemantauan', 'server.'], en: ['Server', 'monitoring.'] },
+  owner: { id: ['Studio', 'terdaftar.'], en: ['Registered', 'studios.'] }
 };
 function heading(key) { const h = HEADINGS[key][lang]; return `${h[0]} <em>${h[1]}</em>`; }
 
@@ -1942,7 +1947,7 @@ function readonlyBanner(perm, message) {
   return `<div class="readonly-banner" role="status">${icon('shield', 15)}<span>${esc(tr(message))}</span></div>`;
 }
 function renderPage() {
-  if ((ui.route === 'audit' && !can('viewAudit')) || (ui.route === 'monitor' && !can('viewMonitor'))) return renderDashboardPage();
+  if ((ui.route === 'audit' && !can('viewAudit')) || (ui.route === 'monitor' && !can('viewMonitor')) || (ui.route === 'owner' && !isOwnerUser())) return renderDashboardPage();
   switch (ui.route) {
     case 'crm': return readonlyBanner('manageOperations', 'Peran Anda hanya dapat melihat data operasional.') + renderCrmPage();
     case 'klien': return readonlyBanner('manageOperations', 'Peran Anda hanya dapat melihat data operasional.') + renderClientsPage();
@@ -1954,6 +1959,7 @@ function renderPage() {
     case 'tim': return readonlyBanner('manageUsers', 'Hanya CEO yang dapat mengelola anggota tim.') + renderTeamPage();
     case 'audit': return renderAuditPage();
     case 'monitor': return renderMonitorPage();
+    case 'owner': return renderOwnerPage();
     case 'pengaturan': return renderSettingsPage();
     default: return renderDashboardPage();
   }
@@ -3272,6 +3278,53 @@ function renderAuditPage() {
     </section>`;
 }
 
+/* ---------- owner: studio terdaftar ---------- */
+async function loadOwnerData() {
+  ui.ownerLoading = true;
+  try {
+    const res = await apiRequest('/api/owner/workspaces');
+    if (res.ok) ui.ownerData = await res.json();
+  } catch (err) { /* noop */ }
+  ui.ownerLoading = false;
+  render();
+}
+function renderOwnerPage() {
+  if (!isOwnerUser()) return renderDashboardPage();
+  if (!ui.ownerData && !ui.ownerLoading) loadOwnerData();
+  const o = ui.ownerData;
+  if (!o) return `<div class="page-head"><div><span class="eyebrow">${esc(tr('Pemilik aplikasi'))}</span><h1>${heading('owner')}</h1><p class="lead">${esc(tr('Memuat daftar studio...'))}</p></div></div><section class="card"><div class="empty"><p>${esc(tr('Memuat data studio...'))}</p></div></section>`;
+  const list = o.workspaces || [];
+  const s = o.summary || {};
+  const rows = list.map(w => `<tr>
+    <td><div class="cell-client">${esc(w.name)}</div><div class="cell-project">${esc(w.slug)} · ${esc(tr('Dibuat'))} ${esc(fmtDateTime(w.createdAt))}</div></td>
+    <td><div class="cell-client">${esc(w.ownerName || '-')}</div><div class="cell-project">${esc(w.ownerEmail || '')}</div></td>
+    <td>${w.memberCount}</td>
+    <td>${w.projects}</td>
+    <td><div class="cell-date">${esc(fmtDateTime(w.lastActivityAt))}</div><div class="cell-project">${esc(w.lastActivitySummary || '')}${w.lastActivityBy ? ' · ' + esc(w.lastActivityBy) : ''}</div></td>
+    <td>${w.active ? pill('Aktif', 'green') : pill('Tidak aktif', 'muted')}</td>
+  </tr>`).join('');
+  return `
+    <div class="page-head">
+      <div>
+        <span class="eyebrow">${esc(tr('Pemilik aplikasi'))}</span>
+        <h1>${heading('owner')}</h1>
+        <p class="lead">${esc(tr('Daftar semua studio yang memakai Geflow. Halaman ini hanya terlihat oleh pemilik aplikasi.'))}</p>
+      </div>
+      <div class="head-actions"><button type="button" class="btn btn-ghost" data-action="refresh-owner">${icon('repeat', 15)} ${esc(tr('Segarkan'))}</button></div>
+    </div>
+    <div class="monitor-grid">
+      <div class="card monitor-stat"><span class="monitor-label">${esc(tr('Total studio'))}</span><b>${s.totalStudios || 0}</b><small>${esc(tr('Semua ruang kerja terdaftar'))}</small></div>
+      <div class="card monitor-stat"><span class="monitor-label">${esc(tr('Studio aktif'))}</span><b class="ok"><i></i>${s.activeStudios || 0}</b><small>${esc(tr('Ada aktivitas dalam {n} hari terakhir', { n: o.activeDays || 30 }))}</small></div>
+      <div class="card monitor-stat"><span class="monitor-label">${esc(tr('Total anggota aktif'))}</span><b>${s.totalMembers || 0}</b><small>${esc(tr('Akun aktif di semua studio'))}</small></div>
+    </div>
+    <section class="card">
+      <div class="card-head"><div><h3>${esc(tr('Semua studio'))}</h3><p class="card-sub">${esc(tr('Jumlah anggota, aktivitas terakhir, dan status tiap studio. Klik Segarkan untuk data terbaru.'))}</p></div></div>
+      <div class="settings-body">
+        ${list.length ? `<div class="table-wrap"><table class="inv-table"><thead><tr><th>${esc(tr('Studio'))}</th><th>${esc(tr('CEO'))}</th><th>${esc(tr('Anggota'))}</th><th>${esc(tr('Proyek'))}</th><th>${esc(tr('Aktivitas terakhir'))}</th><th>${esc(tr('Status'))}</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="empty"><span class="empty-ic">${icon('layers', 20)}</span><h4>${esc(tr('Belum ada studio'))}</h4><p>${esc(tr('Studio baru akan muncul di sini setelah mendaftar.'))}</p></div>`}
+      </div>
+    </section>`;
+}
+
 /* ---------- monitoring page ---------- */
 async function loadMonitorData() {
   ui.monitorLoading = true;
@@ -4345,6 +4398,9 @@ function isCeoUser() {
   if (!api.enabled || !api.user) return true;
   return api.user.systemRole === 'ceo';
 }
+function isOwnerUser() {
+  return Boolean(api.enabled && api.user && api.user.isOwner);
+}
 async function resetData() {
   if (!isCeoUser()) { showToast(tr('Aksi ini hanya dapat dilakukan oleh CEO.'), 'error'); return; }
   if (!confirm(tr('Kembalikan semua data ke contoh awal? Semua perubahan yang Anda buat akan hilang.'))) return;
@@ -4884,6 +4940,7 @@ document.addEventListener('click', async e => {
     case 'set-audit-filter': ui.auditFilter = trigger.dataset.value || 'semua'; ui.auditData = null; ui.auditLoading = false; render(); return;
     case 'export-audit': await exportAuditCSV(); return;
     case 'refresh-monitor': ui.monitorData = null; ui.monitorLoading = false; render(); return;
+    case 'refresh-owner': ui.ownerData = null; ui.ownerLoading = false; render(); return;
     case 'set-lang': setLang(trigger.dataset.value); return;
     case 'set-avatar': {
       const avatarId = trigger.dataset.value;

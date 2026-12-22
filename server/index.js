@@ -1141,6 +1141,54 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    /* ---------- owner: daftar semua studio ---------- */
+    if (pathname === '/api/owner/workspaces' && req.method === 'GET') {
+      const authInfo = requireAuth(req, res);
+      if (!authInfo) return;
+      if (!authInfo.user.isOwner) {
+        sendJson(res, 403, { error: 'Halaman ini hanya untuk pemilik aplikasi.' }, cors);
+        return;
+      }
+      const ACTIVE_DAYS = 30;
+      const now = Date.now();
+      const rows = all('SELECT * FROM workspaces ORDER BY created_at DESC');
+      const workspaces = rows.map(w => {
+        const users = all('SELECT id, name, email, system_role, active FROM users WHERE workspace_id = ?', w.id);
+        const ceo = users.find(u => u.system_role === 'ceo') || null;
+        const stateRow = get('SELECT data, updated_at FROM workspace_states WHERE workspace_id = ?', w.id);
+        let data = {};
+        try { data = stateRow ? JSON.parse(stateRow.data) : {}; } catch (err) { data = {}; }
+        const lastAudit = get('SELECT created_at, summary, user_name FROM audit_logs WHERE workspace_id = ? ORDER BY created_at DESC LIMIT 1', w.id);
+        const candidates = [
+          { at: w.created_at, summary: 'Ruang kerja dibuat', by: ceo ? ceo.name : '' },
+          { at: stateRow ? stateRow.updated_at : '', summary: 'Data ruang kerja diperbarui', by: '' },
+          lastAudit ? { at: lastAudit.created_at, summary: lastAudit.summary || '', by: lastAudit.user_name || '' } : null
+        ].filter(x => x && x.at);
+        const latest = candidates.sort((a, b) => String(b.at).localeCompare(String(a.at)))[0];
+        const lastActivityAt = latest ? latest.at : w.created_at;
+        const active = now - new Date(lastActivityAt).getTime() <= ACTIVE_DAYS * 24 * 60 * 60 * 1000;
+        return {
+          id: w.id, name: w.name, slug: w.slug, createdAt: w.created_at,
+          ownerName: ceo ? ceo.name : '', ownerEmail: ceo ? ceo.email : '',
+          memberCount: users.filter(u => u.active).length, totalUsers: users.length,
+          projects: Array.isArray(data.projects) ? data.projects.length : 0,
+          clients: Array.isArray(data.clients) ? data.clients.length : 0,
+          lastActivityAt, lastActivitySummary: latest ? latest.summary : '', lastActivityBy: latest ? latest.by : '',
+          active
+        };
+      });
+      sendJson(res, 200, {
+        now: nowIso(), activeDays: ACTIVE_DAYS,
+        summary: {
+          totalStudios: workspaces.length,
+          activeStudios: workspaces.filter(w => w.active).length,
+          totalMembers: workspaces.reduce((n, w) => n + w.memberCount, 0)
+        },
+        workspaces
+      }, cors);
+      return;
+    }
+
     /* ---------- monitoring & errors ---------- */
     if (pathname === '/api/client-errors' && req.method === 'POST') {
       const authInfo = authenticate(req);
