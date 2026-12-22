@@ -3062,12 +3062,12 @@ function renderSettingsPage() {
         <div class="settings-body">
           <div class="data-stats" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="detail-box"><span>${esc(tr('Email'))}</span><b>${esc(api.user ? api.user.email : tr('Mode lokal'))}</b></div><div class="detail-box"><span>${esc(tr('Peran'))}</span><b>${esc(api.user ? api.user.systemRole : '-')}</b></div></div>
           ${api.enabled && api.user ? `
-          <form id="password-form" class="settings-body" style="padding:0;display:flex;flex-direction:column;flex:1">
+          <form id="password-form" class="settings-body" style="padding:0">
             <div class="form-grid">
               ${formField(tr('Kata sandi saat ini'), `<input class="input" name="currentPassword" type="password" required />`)}
               ${formField(tr('Kata sandi baru'), `<input class="input" name="newPassword" type="password" required minlength="6" />`)}
             </div>
-            <div class="settings-actions" style="margin-top:auto"><button type="submit" class="btn btn-primary">${icon('check', 15)} ${esc(tr('Ubah kata sandi'))}</button></div>
+            <div class="settings-actions"><button type="submit" class="btn btn-primary">${icon('check', 15)} ${esc(tr('Ubah kata sandi'))}</button></div>
           </form>
 
           ` : ''}
