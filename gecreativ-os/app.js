@@ -1633,7 +1633,6 @@ function renderShell() {
         <span class="brand-name">Geflow<span class="brand-dot">.</span></span>
         <span class="brand-sub">created by gecreativ</span>
       </a>
-      <div class="ws-pill"><i></i><span>${esc(tr('Ruang kerja'))} <b>${esc(p.studio || tr('Operasional'))}</b></span></div>
       <nav>${nav}</nav>
       <div class="sidebar-spacer"></div>
       <div class="studio-card">

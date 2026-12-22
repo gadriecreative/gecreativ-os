@@ -72,7 +72,6 @@ a.brand{display:flex;flex-direction:column;align-items:center;text-align:center;
 .brand-name{display:block;font-size:36px;font-weight:600;letter-spacing:-.04em;line-height:1;color:#fff;white-space:nowrap;font-family:'Inter',sans-serif}
 .brand-dot{color:var(--brand)}
 .brand-sub{display:block;font-size:9px;letter-spacing:normal;text-transform:none;color:#a9a398;font-weight:400;margin-top:2px}
-.ws-pill{display:none}
 .sidebar nav{width:100%;display:block}
 .nav-group{width:100%;display:block;margin-bottom:8px}
 .nav-label{display:none}
@@ -972,9 +971,6 @@ textarea.input{height:auto;min-height:86px;padding:11px 13px;resize:vertical;lin
   a.brand{justify-content:flex-start;align-items:center;text-align:center;padding:16px 12px 0;margin-bottom:32px}
   .brand-name{display:block;font-size:40px;font-weight:600;letter-spacing:-.04em;line-height:1}
   .brand-sub{display:block;font-size:9.5px;letter-spacing:normal;text-transform:none;color:#a9a398;font-weight:400;margin-top:2px}
-  .ws-pill{display:flex;align-items:center;gap:9px;margin:0 2px 20px;padding:9px 11px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);border-radius:12px;font-size:11.5px;color:#b9b3a8}
-  .ws-pill b{color:#fff;font-weight:600}
-  .ws-pill i{width:6px;height:6px;border-radius:50%;background:var(--green);flex:none}
   .sidebar nav{width:auto;display:block}
   .nav-group{display:block;margin-bottom:16px}
   .nav-label{display:block;font-size:10px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#8e887d;padding:0 12px;margin-bottom:8px}
