@@ -2571,8 +2571,10 @@ function renderFinancePage() {
     const st = invoiceState(inv);
     const overdue = inv.status === 'terkirim' && dayDiff(inv.due, todayISO()) < 0;
     let action = '';
-    if (inv.status === 'terkirim') action = `<button type="button" class="btn-mini dark" data-action="pay-invoice" data-id="${inv.id}">${icon('check', 12)} ${esc(tr('Lunas'))}</button>`;
-    else if (inv.status === 'draft') action = `<button type="button" class="btn-mini" data-action="send-invoice" data-id="${inv.id}">${esc(tr('Kirim'))}</button>`;
+    if (can('manageFinance')) {
+      if (inv.status === 'terkirim') action = `<button type="button" class="btn-mini dark" data-action="pay-invoice" data-id="${inv.id}">${icon('check', 12)} ${esc(tr('Lunas'))}</button>`;
+      else if (inv.status === 'draft') action = `<button type="button" class="btn-mini" data-action="send-invoice" data-id="${inv.id}">${esc(tr('Kirim'))}</button>`;
+    }
     else action = `<span class="paid-mark" title="${esc(tr('Pembayaran diterima'))}">${icon('check', 13)}</span>`;
     return `<tr>
       <td><button type="button" class="inv-link" data-action="open-invoice" data-id="${inv.id}">${esc(inv.number)}${inv.status === 'lunas' ? `<span class="inv-sub">${esc(tr('Dibayar {date}', { date: fmtShort(inv.paidDate || inv.due) }))}</span>` : ''}</button></td>
