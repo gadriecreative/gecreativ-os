@@ -40,6 +40,8 @@ let EN = {
   'Unggah foto': 'Upload photo',
   'Hapus foto': 'Remove photo',
   'Foto disimpan di browser ini. Maksimal 5 MB. Tanpa foto, avatar yang dipilih tetap dipakai.': 'The photo is saved in this browser. Maximum 5 MB. Without a photo, the selected avatar is used.',
+  'Foto disimpan di akun Anda. Maksimal 5 MB. Tanpa foto, avatar yang dipilih tetap dipakai.': 'The photo is saved in your account. Maximum 5 MB. Without a photo, the selected avatar is used.',
+  'Gagal menyimpan avatar.': 'Could not save the avatar.',
   'File harus berupa gambar PNG, JPEG, atau WebP.': 'The file must be a PNG, JPEG, or WebP image.',
   'Ukuran foto maksimal 5 MB.': 'Photo size must be 5 MB or less.',
   'Foto gagal diunggah.': 'The photo could not be uploaded.',
@@ -1698,6 +1700,20 @@ function safePhoto(v) {
 function updateProfile(patch) {
   state.profile = Object.assign({}, state.profile || {}, patch);
   save(); render();
+}
+async function updateOwnAvatar(patch) {
+  if (api.enabled && api.user) {
+    try {
+      const res = await apiRequest('/api/users/' + encodeURIComponent(api.user.id), { method: 'PATCH', body: JSON.stringify(patch) });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) { showToast(body.error || tr('Gagal menyimpan avatar.'), 'error'); return false; }
+      api.user = body.user;
+      render();
+      return true;
+    } catch (err) { showToast(tr('Koneksi ke server gagal.'), 'error'); return false; }
+  }
+  updateProfile(patch);
+  return true;
 }
 function profileImageSrc(p) {
   const photo = p && safePhoto(p.photo);
@@ -3497,7 +3513,8 @@ function renderSettingsPage() {
   const p = state.profile;
   const canManageStudio = isCeoUser();
   const canManageIntegrations = can('integrations');
-  const hasPhoto = isPhotoData(p.photo);
+  const avatarProfile = accountProfile();
+  const hasPhoto = isPhotoData(avatarProfile.photo);
   const counts = [
     [tr('Lead'), state.leads.length], [tr('Klien'), state.clients.length], [tr('Proyek'), state.projects.length], [tr('Penawaran'), state.offers.length],
     [tr('Tugas'), state.tasks.length], ['Invoice', state.invoices.length], [tr('Pengeluaran'), state.expenses.length], [tr('Anggota tim'), state.team.length]
@@ -3532,28 +3549,23 @@ function renderSettingsPage() {
         </div>`}
       </section>
       <section class="card">
-        <div class="card-head"><div><h3>${esc(tr('Avatar profil'))}</h3><p class="card-sub">${esc(tr('Avatar profil studio. Pilih salah satu dari 6 avatar atau unggah foto sendiri.'))}</p></div></div>
-        ${canManageStudio ? `
+        <div class="card-head"><div><h3>${esc(tr('Avatar profil'))}</h3><p class="card-sub">${esc(tr('Ikon profil di sidebar. Pilih salah satu dari 6 avatar atau unggah foto sendiri.'))}</p></div></div>
         <div class="settings-body">
           <div class="avatar-upload">
-            <span class="avatar-preview"><img src="${esc(profileImageSrc(p))}" alt="" /></span>
+            <span class="avatar-preview"><img src="${esc(profileImageSrc(avatarProfile))}" alt="" /></span>
             <div class="avatar-upload-main">
               <div class="avatar-upload-actions">
                 <button type="button" class="btn btn-ghost btn-sm" data-action="upload-avatar-photo">${icon('upload', 14)} ${esc(tr('Unggah foto'))}</button>
                 ${hasPhoto ? `<button type="button" class="btn btn-ghost btn-sm" data-action="remove-avatar-photo">${icon('trash', 14)} ${esc(tr('Hapus foto'))}</button>` : ''}
               </div>
-              <p class="form-note" style="margin:0">${esc(tr('Foto disimpan di browser ini. Maksimal 5 MB. Tanpa foto, avatar yang dipilih tetap dipakai.'))}</p>
+              <p class="form-note" style="margin:0">${esc(tr('Foto disimpan di akun Anda. Maksimal 5 MB. Tanpa foto, avatar yang dipilih tetap dipakai.'))}</p>
             </div>
           </div>
           <input id="avatar-photo-input" type="file" accept="image/png,image/jpeg,image/webp" hidden />
           <div class="avatar-options compact">
-            ${AVATAR_OPTIONS.map((a, i) => `<button type="button" class="avatar-option${!hasPhoto && safeAvatarId(p.avatarId) === a.id ? ' active' : ''}" data-action="set-avatar" data-value="${a.id}" aria-label="${esc(tr('Pilih avatar {n}', { n: i + 1 }))}"><img src="${a.src}" alt="" loading="lazy" /></button>`).join('')}
+            ${AVATAR_OPTIONS.map((a, i) => `<button type="button" class="avatar-option${!hasPhoto && safeAvatarId(avatarProfile.avatarId) === a.id ? ' active' : ''}" data-action="set-avatar" data-value="${a.id}" aria-label="${esc(tr('Pilih avatar {n}', { n: i + 1 }))}"><img src="${a.src}" alt="" loading="lazy" /></button>`).join('')}
           </div>
-        </div>` : `
-        <div class="settings-body">
-          <span class="avatar-preview"><img src="${esc(profileImageSrc(p))}" alt="" /></span>
-          <p class="form-note" style="margin:0;display:flex;align-items:center;gap:6px">${icon('lock', 14)} ${esc(tr('Avatar profil studio terkunci. Hanya CEO yang dapat mengubahnya.'))}</p>
-        </div>`}
+        </div>
       </section>
       <section class="card settings-account">
         <div class="card-head"><div><h3>${esc(tr('Akun login'))}</h3><p class="card-sub">${esc(tr('Pengguna yang sedang masuk dan pengaturan kata sandi.'))}</p></div></div>
@@ -4473,8 +4485,7 @@ async function photoFromFile(file) {
 async function handleAvatarPhotoFile(file) {
   const photo = await photoFromFile(file);
   if (!photo) return;
-  updateProfile({ photo });
-  showToast(tr('Foto profil berhasil diunggah.'));
+  if (await updateOwnAvatar({ photo })) showToast(tr('Foto profil berhasil diunggah.'));
 }
 async function handleMemberPhotoFile(file) {
   const photo = await photoFromFile(file);
@@ -5058,21 +5069,17 @@ document.addEventListener('click', async e => {
     case 'open-owner-studio': ui.modal = { type: 'owner-studio', id }; ui.ownerDetail = { id, loading: true, data: null }; render(); loadOwnerDetail(id); return;
     case 'set-lang': setLang(trigger.dataset.value); return;
     case 'set-avatar': {
-      if (!isCeoUser()) { showToast(tr('Hanya CEO yang dapat mengubah profil studio.'), 'error'); return; }
       const avatarId = trigger.dataset.value;
-      if (findAvatar(avatarId)) updateProfile({ avatarId, photo: '' });
+      if (findAvatar(avatarId)) await updateOwnAvatar({ avatarId, photo: '' });
       return;
     }
     case 'upload-avatar-photo': {
-      if (!isCeoUser()) { showToast(tr('Hanya CEO yang dapat mengubah profil studio.'), 'error'); return; }
       const input = document.getElementById('avatar-photo-input');
       if (input) input.click();
       return;
     }
     case 'remove-avatar-photo': {
-      if (!isCeoUser()) { showToast(tr('Hanya CEO yang dapat mengubah profil studio.'), 'error'); return; }
-      updateProfile({ photo: '' });
-      showToast(tr('Foto profil dihapus. Avatar dipakai kembali.'));
+      if (await updateOwnAvatar({ photo: '' })) showToast(tr('Foto profil dihapus. Avatar dipakai kembali.'));
       return;
     }
     case 'upload-member-photo': {
