@@ -40,8 +40,14 @@ let EN = {
   'Unggah foto': 'Upload photo',
   'Hapus foto': 'Remove photo',
   'Foto disimpan di browser ini. Maksimal 5 MB. Tanpa foto, avatar yang dipilih tetap dipakai.': 'The photo is saved in this browser. Maximum 5 MB. Without a photo, the selected avatar is used.',
-  'Foto disimpan di akun Anda. Maksimal 5 MB. Tanpa foto, avatar yang dipilih tetap dipakai.': 'The photo is saved in your account. Maximum 5 MB. Without a photo, the selected avatar is used.',
-  'Gagal menyimpan avatar.': 'Could not save the avatar.',
+      'Foto disimpan di akun Anda. Maksimal 5 MB. Tanpa foto, avatar yang dipilih tetap dipakai.': 'The photo is saved in your account. Maximum 5 MB. Without a photo, the selected avatar is used.',
+    'Gagal menyimpan avatar.': 'Could not save the avatar.',
+    'Perangkat aktif': 'Active devices',
+    'Perangkat ini': 'This device',
+    'Sesi saat ini': 'Current session',
+    'Keluar dari perangkat lain': 'Sign out other devices',
+    'Segarkan': 'Refresh',
+    'Memuat...': 'Loading...',
   'File harus berupa gambar PNG, JPEG, atau WebP.': 'The file must be a PNG, JPEG, or WebP image.',
   'Ukuran foto maksimal 5 MB.': 'Photo size must be 5 MB or less.',
   'Foto gagal diunggah.': 'The photo could not be uploaded.',
@@ -1492,7 +1498,7 @@ const ui = {
   sidebarOpen: false, searchOpen: false, searchQuery: '',
   authMode: 'login',
   auditFilter: 'semua',
-  monitorData: null, monitorLoading: false, auditData: null, auditLoading: false,
+  monitorData: null, monitorLoading: false, auditData: null, auditLoading: false, sessionsData: null, sessionsLoading: false,
   ownerData: null, ownerLoading: false, ownerQuery: '', ownerSort: 'activity', ownerDetail: null,
   notifPanel: false,
   chartRange: 6
@@ -3273,6 +3279,27 @@ async function loadAuditData() {
   ui.auditLoading = false;
   render();
 }
+async function loadAccountSessions() {
+  if (!api.enabled || !api.user) return;
+  ui.sessionsLoading = true;
+  try {
+    const res = await apiRequest('/api/auth/sessions');
+    if (res.ok) { const body = await res.json(); ui.sessionsData = body.sessions || []; }
+  } catch (err) { /* noop */ }
+  ui.sessionsLoading = false;
+  render();
+}
+async function logoutOtherSessions() {
+  if (!api.enabled || !api.user) return;
+  if (!window.confirm(tr('Keluar dari semua perangkat lain? Sesi ini tetap aktif.'))) return;
+  try {
+    const res = await apiRequest('/api/auth/logout-others', { method: 'POST' });
+    if (!res.ok) { const b = await res.json().catch(() => ({})); showToast(b.error || tr('Gagal mengeluarkan perangkat lain.'), 'error'); return; }
+    ui.sessionsData = null;
+    await loadAccountSessions();
+    showToast(tr('Perangkat lain berhasil dikeluarkan.'));
+  } catch (err) { showToast(tr('Koneksi ke server gagal.'), 'error'); }
+}
 async function exportAuditCSV() {
   if (!guardPermission('viewAudit')) return;
   try {
@@ -3517,6 +3544,8 @@ function renderSettingsPage() {
   const canManageIntegrations = can('integrations');
   const avatarProfile = accountProfile();
   const hasPhoto = isPhotoData(avatarProfile.photo);
+  if (api.enabled && api.user && !ui.sessionsData && !ui.sessionsLoading) loadAccountSessions();
+  const activeSessions = Array.isArray(ui.sessionsData) ? ui.sessionsData : [];
   const counts = [
     [tr('Lead'), state.leads.length], [tr('Klien'), state.clients.length], [tr('Proyek'), state.projects.length], [tr('Penawaran'), state.offers.length],
     [tr('Tugas'), state.tasks.length], ['Invoice', state.invoices.length], [tr('Pengeluaran'), state.expenses.length], [tr('Anggota tim'), state.team.length]
@@ -3584,6 +3613,15 @@ function renderSettingsPage() {
           </form>
 
           ` : ''}
+          ${api.enabled && api.user ? `
+          <div class="data-stats" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+            <div class="detail-box"><span>${esc(tr('Perangkat aktif'))}</span><b>${activeSessions.length || (ui.sessionsLoading ? tr('Memuat...') : '-')}</b></div>
+            <div class="detail-box"><span>${esc(tr('Perangkat ini'))}</span><b>${esc(tr('Sesi saat ini'))}</b></div>
+          </div>
+          <div class="data-actions" style="margin-top:10px">
+            <button type="button" class="btn btn-ghost btn-sm" data-action="logout-other-sessions">${icon('arrowRight', 14)} ${esc(tr('Keluar dari perangkat lain'))}</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-action="refresh-sessions">${icon('repeat', 14)} ${esc(tr('Segarkan'))}</button>
+          </div>` : ''}
         </div>
       </section>
       <section class="card settings-integrations">
@@ -5063,6 +5101,8 @@ document.addEventListener('click', async e => {
     case 'run-reminders': await runRemindersNow(); return;
     case 'enable-browser-notif': await enableBrowserNotifications(); return;
     case 'refresh-audit': ui.auditData = null; ui.auditLoading = false; render(); return;
+    case 'refresh-sessions': ui.sessionsData = null; ui.sessionsLoading = false; loadAccountSessions(); return;
+    case 'logout-other-sessions': await logoutOtherSessions(); return;
     case 'set-audit-filter': ui.auditFilter = trigger.dataset.value || 'semua'; ui.auditData = null; ui.auditLoading = false; render(); return;
     case 'export-audit': await exportAuditCSV(); return;
     case 'refresh-monitor': ui.monitorData = null; ui.monitorLoading = false; render(); return;

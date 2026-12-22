@@ -717,6 +717,26 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (pathname === '/api/auth/sessions' && req.method === 'GET') {
+      const authInfo = requireAuth(req, res);
+      if (!authInfo) return;
+      const sessions = all('SELECT id, user_agent, ip, created_at, refresh_expires_at FROM sessions WHERE user_id = ? AND revoked_at IS NULL ORDER BY created_at DESC', authInfo.user.id);
+      const now = new Date();
+      const active = sessions.filter(s => new Date(s.refresh_expires_at) > now);
+      sendJson(res, 200, { sessions: active.map(s => ({
+        id: s.id, userAgent: s.user_agent, ip: s.ip, createdAt: s.created_at, current: s.id === authInfo.session.id
+      })) }, cors);
+      return;
+    }
+
+    if (pathname === '/api/auth/logout-others' && req.method === 'POST') {
+      const authInfo = requireAuth(req, res);
+      if (!authInfo) return;
+      auth.revokeOtherSessions(authInfo.user.id, authInfo.session.id);
+      sendJson(res, 200, { ok: true }, cors);
+      return;
+    }
+
     if (pathname === '/api/auth/change-password' && req.method === 'POST') {
       const authInfo = requireAuth(req, res);
       if (!authInfo) return;

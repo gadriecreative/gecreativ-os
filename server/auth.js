@@ -75,6 +75,9 @@ function revokeSession(sessionId) {
 function revokeAllUserSessions(userId) {
   run('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL', nowIso(), userId);
 }
+function revokeOtherSessions(userId, currentSessionId) {
+  run('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND id <> ? AND revoked_at IS NULL', nowIso(), userId, currentSessionId);
+}
 
 const ROLES = ['ceo', 'manager', 'finance', 'employee'];
 
@@ -134,6 +137,7 @@ module.exports = {
   findSessionByRefresh,
   revokeSession,
   revokeAllUserSessions,
+  revokeOtherSessions,
   publicUser,
   permissionsFor,
   isOwnerEmail,
