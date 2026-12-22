@@ -221,6 +221,9 @@ function hasColumn(table, column) {
 if (!hasColumn('users', 'workspace_id')) {
   db.exec("ALTER TABLE users ADD COLUMN workspace_id TEXT NOT NULL DEFAULT ''");
 }
+if (!hasColumn('workspaces', 'plan')) {
+  db.exec("ALTER TABLE workspaces ADD COLUMN plan TEXT NOT NULL DEFAULT 'Gratis'");
+}
 
 /* ---------- workspace bootstrap & migration from legacy singleton tables ---------- */
 let defaultWorkspace = get('SELECT * FROM workspaces ORDER BY created_at ASC LIMIT 1');

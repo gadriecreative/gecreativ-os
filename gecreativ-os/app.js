@@ -1490,7 +1490,7 @@ const ui = {
   authMode: 'login',
   auditFilter: 'semua',
   monitorData: null, monitorLoading: false, auditData: null, auditLoading: false,
-  ownerData: null, ownerLoading: false, ownerQuery: '', ownerSort: 'activity',
+  ownerData: null, ownerLoading: false, ownerQuery: '', ownerSort: 'activity', ownerDetail: null,
   notifPanel: false,
   chartRange: 6
 };
@@ -3302,7 +3302,7 @@ function renderOwnerPage() {
   else if (sortKey === 'name') list = list.slice().sort((a, b) => a.name.localeCompare(b.name));
   else list = list.slice().sort((a, b) => String(b.lastActivityAt || '').localeCompare(String(a.lastActivityAt || '')));
   const s = o.summary || {};
-  const rows = list.map(w => `<tr>
+  const rows = list.map(w => `<tr style="cursor:pointer" data-action="open-owner-studio" data-id="${esc(w.id)}" title="${esc(tr('Klik untuk melihat detail studio'))}">
     <td><div class="cell-client">${esc(w.name)}</div><div class="cell-project">${esc(w.slug)} · ${esc(tr('Dibuat'))} ${esc(fmtDateTime(w.createdAt))}</div></td>
     <td><div class="cell-client">${esc(w.ownerName || '-')}</div><div class="cell-project">${esc(w.ownerEmail || '')}</div></td>
     <td>${w.memberCount}</td>
@@ -3343,6 +3343,64 @@ function renderOwnerPage() {
         ${list.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>${esc(tr('Studio'))}</th><th>${esc(tr('CEO'))}</th><th>${esc(tr('Anggota'))}</th><th>${esc(tr('Pemakai aplikasi'))}</th><th>${esc(tr('Proyek'))}</th><th>${esc(tr('Aktivitas terakhir'))}</th><th>${esc(tr('Status'))}</th></tr></thead><tbody>${rows}</tbody></table></div>` : all.length ? `<div class="empty"><span class="empty-ic">${icon('search', 20)}</span><h4>${esc(tr('Studio tidak ditemukan'))}</h4><p>${esc(tr('Ubah kata kunci pencarian atau reset filter.'))}</p><button type="button" class="btn btn-ghost btn-sm" data-action="clear-owner-filters">${esc(tr('Reset filter'))}</button></div>` : `<div class="empty"><span class="empty-ic">${icon('layers', 20)}</span><h4>${esc(tr('Belum ada studio'))}</h4><p>${esc(tr('Studio baru akan muncul di sini setelah mendaftar.'))}</p></div>`}
       </div>
     </section>`;
+}
+
+async function loadOwnerDetail(id) {
+  try {
+    const res = await apiRequest('/api/owner/workspaces/' + encodeURIComponent(id));
+    const body = await res.json().catch(() => ({}));
+    if (res.ok && body.workspace) ui.ownerDetail = { id, loading: false, data: body.workspace };
+    else ui.ownerDetail = { id, loading: false, data: null, error: body.error || tr('Studio tidak ditemukan.') };
+  } catch (err) {
+    ui.ownerDetail = { id, loading: false, data: null, error: tr('Tidak dapat terhubung ke server.') };
+  }
+  if (ui.modal && ui.modal.type === 'owner-studio' && ui.modal.id === id) render();
+}
+function renderOwnerStudioModal() {
+  const id = ui.modal.id;
+  const detail = ui.ownerDetail && ui.ownerDetail.id === id ? ui.ownerDetail : null;
+  const shell = (title, body, foot) => `<div class="overlay modal-overlay">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-head">
+        <div><span class="eyebrow">${esc(tr('Detail studio'))}</span><h2 id="modal-title">${esc(title)}</h2></div>
+        <button type="button" class="icon-btn" data-action="close-modal" aria-label="${esc(tr('Tutup'))}">${icon('x', 18)}</button>
+      </div>
+      <div class="modal-body">${body}</div>
+      <div class="modal-foot"><div class="foot-spacer"></div>${foot || `<button type="button" class="btn btn-ghost" data-action="close-modal">${esc(tr('Tutup'))}</button>`}</div>
+    </div>
+  </div>`;
+  if (!detail || detail.loading) return shell(tr('Memuat...'), `<div class="empty"><p>${esc(tr('Memuat detail studio...'))}</p></div>`);
+  if (detail.error || !detail.data) return shell(tr('Gagal memuat'), `<div class="empty"><p>${esc(detail.error || tr('Studio tidak ditemukan.'))}</p></div>`);
+  const w = detail.data;
+  const members = w.members || [];
+  const activities = w.recentActivity || [];
+  const ownerText = w.owner ? `${w.owner.name} · ${w.owner.email}` : tr('Belum ada CEO');
+  const memberRows = members.map(m => `<tr>
+    <td><div class="cell-client">${esc(m.name)}${m.systemRole === 'ceo' ? ` <span class="pill pill-orange no-dot">${esc(tr('Pemilik'))}</span>` : ''}</div><div class="cell-project" style="max-width:220px" title="${esc(m.email)}">${esc(m.email)}${m.position ? ' · ' + esc(m.position) : ''}</div></td>
+    <td>${esc(roleLabel(m.systemRole))}</td>
+    <td>${m.lastLoginAt ? `<div class="cell-date">${esc(fmtDateTime(m.lastLoginAt))}</div>` : `<span class="form-note">${esc(tr('Belum pernah login'))}</span>`}</td>
+    <td>${m.active ? pill('Aktif', 'green') : pill('Nonaktif', 'muted')}</td>
+  </tr>`).join('');
+  const activityRows = activities.map(a => `<tr>
+    <td><div class="cell-date">${esc(fmtDateTime(a.createdAt))}</div></td>
+    <td><div class="cell-client">${esc(a.userName || '-')}</div></td>
+    <td><div class="cell-project" style="max-width:280px;white-space:normal" title="${esc(a.summary || '')}">${esc(a.summary || a.action || '')}</div></td>
+  </tr>`).join('');
+  const body = `
+    <div class="data-stats" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:10px">
+      <div class="detail-box"><span>${esc(tr('Pemilik'))}</span><b title="${esc(ownerText)}">${esc(w.owner ? w.owner.name : '-')}</b></div>
+      <div class="detail-box"><span>${esc(tr('Paket'))}</span><b>${esc(w.plan || 'Gratis')}</b></div>
+      <div class="detail-box"><span>${esc(tr('Status'))}</span><b>${w.active ? esc(tr('Aktif')) : esc(tr('Tidak aktif'))}</b></div>
+      <div class="detail-box"><span>${esc(tr('Aktivitas terakhir'))}</span><b title="${esc(w.lastActivitySummary || '')}">${esc(fmtDateTime(w.lastActivityAt))}</b></div>
+    </div>
+    <p class="form-note" style="margin:0 0 4px">${w.owner ? esc(w.owner.email) : esc(tr('Belum ada CEO'))} · ${esc(tr('{p} proyek, {c} klien', { p: w.projects || 0, c: w.clients || 0 }))}${w.lastActivitySummary ? ` · ${esc(w.lastActivitySummary)}${w.lastActivityBy ? ' (' + esc(w.lastActivityBy) + ')' : ''}` : ''}</p>
+    <p class="form-note" style="margin:8px 0 0">${esc(tr('Halaman ini hanya untuk dilihat. Data studio tidak dapat diubah dari sini.'))}</p>
+    <div class="drawer-section-head"><h4>${esc(tr('Daftar anggota'))}</h4><span>${members.length} ${esc(tr('akun'))}</span></div>
+    ${members.length ? `<div class="table-wrap" style="padding:0"><table class="table" style="min-width:0"><thead><tr><th>${esc(tr('Anggota'))}</th><th>${esc(tr('Peran'))}</th><th>${esc(tr('Login terakhir'))}</th><th>${esc(tr('Status'))}</th></tr></thead><tbody>${memberRows}</tbody></table></div>` : `<div class="drawer-empty">${esc(tr('Belum ada anggota.'))}</div>`}
+    <div class="drawer-section-head"><h4>${esc(tr('Aktivitas terakhir'))}</h4><span>${activities.length} ${esc(tr('catatan'))}</span></div>
+    ${activities.length ? `<div class="table-wrap" style="padding:0"><table class="table" style="min-width:0"><thead><tr><th>${esc(tr('Waktu'))}</th><th>${esc(tr('Pengguna'))}</th><th>${esc(tr('Aktivitas'))}</th></tr></thead><tbody>${activityRows}</tbody></table></div>` : `<div class="drawer-empty">${esc(tr('Belum ada aktivitas tercatat.'))}</div>`}
+  `;
+  return shell(w.name, body);
 }
 
 /* ---------- monitoring page ---------- */
@@ -3762,6 +3820,7 @@ function renderModal() {
     case 'lead': return renderLeadModal();
     case 'offer': return renderOfferModal();
     case 'team': return renderTeamModal();
+    case 'owner-studio': return renderOwnerStudioModal();
     default: return '';
   }
 }
@@ -4962,6 +5021,7 @@ document.addEventListener('click', async e => {
     case 'refresh-monitor': ui.monitorData = null; ui.monitorLoading = false; render(); return;
     case 'refresh-owner': ui.ownerData = null; ui.ownerLoading = false; render(); return;
     case 'clear-owner-filters': ui.ownerQuery = ''; ui.ownerSort = 'activity'; render(); return;
+    case 'open-owner-studio': ui.modal = { type: 'owner-studio', id }; ui.ownerDetail = { id, loading: true, data: null }; render(); loadOwnerDetail(id); return;
     case 'set-lang': setLang(trigger.dataset.value); return;
     case 'set-avatar': {
       const avatarId = trigger.dataset.value;

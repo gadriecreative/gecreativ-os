@@ -1176,7 +1176,7 @@ const server = http.createServer(async (req, res) => {
         const lastActivityAt = latest ? latest.at : w.created_at;
         const active = now - new Date(lastActivityAt).getTime() <= ACTIVE_DAYS * 24 * 60 * 60 * 1000;
         return {
-          id: w.id, name: w.name, slug: w.slug, createdAt: w.created_at,
+          id: w.id, name: w.name, slug: w.slug, plan: w.plan || 'Gratis', createdAt: w.created_at,
           ownerName: ceo ? ceo.name : '', ownerEmail: ceo ? ceo.email : '',
           memberCount: users.filter(u => u.active).length, totalUsers: users.length,
           projects: Array.isArray(data.projects) ? data.projects.length : 0,
@@ -1194,6 +1194,58 @@ const server = http.createServer(async (req, res) => {
           totalMembers: workspaces.reduce((n, w) => n + w.memberCount, 0)
         },
         workspaces
+      }, cors);
+      return;
+    }
+
+    const ownerWsMatch = pathname.match(/^\/api\/owner\/workspaces\/([^/]+)$/);
+    if (ownerWsMatch && req.method === 'GET') {
+      const authInfo = requireAuth(req, res);
+      if (!authInfo) return;
+      if (!authInfo.user.isOwner) {
+        sendJson(res, 403, { error: 'Halaman ini hanya untuk pemilik aplikasi.' }, cors);
+        return;
+      }
+      const wsId = decodeURIComponent(ownerWsMatch[1]);
+      const w = get('SELECT * FROM workspaces WHERE id = ?', wsId);
+      if (!w) { sendJson(res, 404, { error: 'Studio tidak ditemukan.' }, cors); return; }
+      const users = all('SELECT * FROM users WHERE workspace_id = ? ORDER BY name', wsId);
+      const members = users.map(u => {
+        const auditLogin = get("SELECT created_at FROM audit_logs WHERE workspace_id = ? AND user_id = ? AND action = 'auth.login' ORDER BY created_at DESC LIMIT 1", wsId, u.id);
+        const sessionLogin = get('SELECT created_at FROM sessions WHERE user_id = ? ORDER BY created_at DESC LIMIT 1', u.id);
+        const lastLoginAt = [auditLogin ? auditLogin.created_at : '', sessionLogin ? sessionLogin.created_at : ''].filter(Boolean).sort().pop() || '';
+        return {
+          id: u.id, name: u.name, email: u.email, systemRole: u.system_role, position: u.position || '',
+          active: Boolean(u.active), createdAt: u.created_at, lastLoginAt
+        };
+      });
+      const ceo = users.find(u => u.system_role === 'ceo') || null;
+      const stateRow = get('SELECT data, updated_at FROM workspace_states WHERE workspace_id = ?', wsId);
+      let data = {};
+      try { data = stateRow ? JSON.parse(stateRow.data) : {}; } catch (err) { data = {}; }
+      const auditRows = all('SELECT created_at, user_name, action, summary FROM audit_logs WHERE workspace_id = ? ORDER BY created_at DESC LIMIT 20', wsId);
+      const latest = auditRows[0] || null;
+      const candidates = [
+        { at: w.created_at, summary: 'Ruang kerja dibuat', by: ceo ? ceo.name : '' },
+        { at: stateRow ? stateRow.updated_at : '', summary: 'Data ruang kerja diperbarui', by: '' },
+        latest ? { at: latest.created_at, summary: latest.summary || '', by: latest.user_name || '' } : null
+      ].filter(x => x && x.at);
+      const latestActivity = candidates.sort((a, b) => String(b.at).localeCompare(String(a.at)))[0];
+      const lastActivityAt = latestActivity ? latestActivity.at : w.created_at;
+      const ACTIVE_DAYS = 30;
+      const active = Date.now() - new Date(lastActivityAt).getTime() <= ACTIVE_DAYS * 24 * 60 * 60 * 1000;
+      sendJson(res, 200, {
+        workspace: {
+          id: w.id, name: w.name, slug: w.slug, plan: w.plan || 'Gratis', createdAt: w.created_at,
+          owner: ceo ? { name: ceo.name, email: ceo.email } : null,
+          memberCount: members.filter(m => m.active).length,
+          projects: Array.isArray(data.projects) ? data.projects.length : 0,
+          clients: Array.isArray(data.clients) ? data.clients.length : 0,
+          active, activeDays: ACTIVE_DAYS,
+          lastActivityAt, lastActivitySummary: latestActivity ? latestActivity.summary : '', lastActivityBy: latestActivity ? latestActivity.by : '',
+          members,
+          recentActivity: auditRows.map(a => ({ createdAt: a.created_at, userName: a.user_name, action: a.action, summary: a.summary }))
+        }
       }, cors);
       return;
     }
