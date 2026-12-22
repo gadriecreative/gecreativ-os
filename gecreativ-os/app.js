@@ -1704,6 +1704,20 @@ function profileImageSrc(p) {
   const opt = findAvatar(p && p.avatarId) || AVATAR_OPTIONS[0];
   return opt.src;
 }
+function accountProfile() {
+  if (api.enabled && api.user) {
+    const u = api.user;
+    const base = state.profile || {};
+    return {
+      name: u.name || base.name || '',
+      role: u.position || tr('Anggota tim'),
+      studio: base.studio || 'GECREATIV',
+      avatarId: safeAvatarId(u.avatarId || ''),
+      photo: safePhoto(u.photo || '')
+    };
+  }
+  return state.profile;
+}
 function profileAvatar(p) {
   return `<span class="profile-avatar"><img src="${esc(profileImageSrc(p))}" alt="" /></span>`;
 }
@@ -1755,7 +1769,7 @@ function render() {
 }
 
 function renderShell() {
-  const p = state.profile;
+  const p = accountProfile();
   const active = state.projects.filter(x => x.status !== 'selesai');
   const openTasks = state.tasks.filter(t => t.status !== 'done').length;
   const doneTasks = state.tasks.filter(t => t.status === 'done').length;
@@ -2100,7 +2114,7 @@ function renderDashboardPage() {
     .slice(0, 5);
   const overdueActive = active.filter(p => deadlineInfo(p).tone === 'red').length;
   const agenda = getAgenda(7).slice(0, 5);
-  const firstName = state.profile.name.split(' ')[0];
+  const firstName = accountProfile().name.split(' ')[0];
   const range = [3, 6, 12].includes(ui.chartRange) ? ui.chartRange : 6;
   const series = monthlySeries(range);
 
