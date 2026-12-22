@@ -1159,6 +1159,14 @@ const server = http.createServer(async (req, res) => {
         let data = {};
         try { data = stateRow ? JSON.parse(stateRow.data) : {}; } catch (err) { data = {}; }
         const lastAudit = get('SELECT created_at, summary, user_name FROM audit_logs WHERE workspace_id = ? ORDER BY created_at DESC LIMIT 1', w.id);
+        const loginUsers = get(`SELECT COUNT(*) AS n FROM users u WHERE u.workspace_id = ? AND (
+          EXISTS (SELECT 1 FROM audit_logs a WHERE a.workspace_id = u.workspace_id AND a.user_id = u.id AND a.action = 'auth.login')
+          OR EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = u.id)
+        )`, w.id).n;
+        const lastLoginAudit = get("SELECT created_at, user_name FROM audit_logs WHERE workspace_id = ? AND action = 'auth.login' ORDER BY created_at DESC LIMIT 1", w.id);
+        const lastLoginSession = get('SELECT s.created_at, u.name AS user_name FROM sessions s JOIN users u ON u.id = s.user_id WHERE u.workspace_id = ? ORDER BY s.created_at DESC LIMIT 1', w.id);
+        const lastLogin = [lastLoginAudit, lastLoginSession].filter(x => x && x.created_at)
+          .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0] || null;
         const candidates = [
           { at: w.created_at, summary: 'Ruang kerja dibuat', by: ceo ? ceo.name : '' },
           { at: stateRow ? stateRow.updated_at : '', summary: 'Data ruang kerja diperbarui', by: '' },
@@ -1173,6 +1181,7 @@ const server = http.createServer(async (req, res) => {
           memberCount: users.filter(u => u.active).length, totalUsers: users.length,
           projects: Array.isArray(data.projects) ? data.projects.length : 0,
           clients: Array.isArray(data.clients) ? data.clients.length : 0,
+          loginUsers, lastLoginAt: lastLogin ? lastLogin.created_at : '', lastLoginBy: lastLogin ? lastLogin.user_name : '',
           lastActivityAt, lastActivitySummary: latest ? latest.summary : '', lastActivityBy: latest ? latest.by : '',
           active
         };

@@ -3299,6 +3299,7 @@ function renderOwnerPage() {
     <td><div class="cell-client">${esc(w.name)}</div><div class="cell-project">${esc(w.slug)} · ${esc(tr('Dibuat'))} ${esc(fmtDateTime(w.createdAt))}</div></td>
     <td><div class="cell-client">${esc(w.ownerName || '-')}</div><div class="cell-project">${esc(w.ownerEmail || '')}</div></td>
     <td>${w.memberCount}</td>
+    <td><div class="cell-client">${w.loginUsers} ${esc(tr('dari'))} ${w.memberCount}</div><div class="cell-project" style="max-width:220px" title="${esc(w.lastLoginAt ? (w.lastLoginBy || '-') + ' · ' + fmtDateTime(w.lastLoginAt) : tr('Belum ada login'))}">${w.lastLoginAt ? esc(w.lastLoginBy || '-') + ' · ' + esc(fmtDateTime(w.lastLoginAt)) : esc(tr('Belum ada login'))}</div></td>
     <td>${w.projects}</td>
     <td><div class="cell-date">${esc(fmtDateTime(w.lastActivityAt))}</div><div class="cell-project" style="max-width:280px" title="${esc((w.lastActivitySummary || '') + (w.lastActivityBy ? ' · ' + w.lastActivityBy : ''))}">${esc(w.lastActivitySummary || '')}${w.lastActivityBy ? ' · ' + esc(w.lastActivityBy) : ''}</div></td>
     <td>${w.active ? pill('Aktif', 'green') : pill('Tidak aktif', 'muted')}</td>
@@ -3318,9 +3319,9 @@ function renderOwnerPage() {
       <div class="card monitor-stat"><span class="monitor-label">${esc(tr('Total anggota aktif'))}</span><b>${s.totalMembers || 0}</b><small>${esc(tr('Akun aktif di semua studio'))}</small></div>
     </div>
     <section class="card">
-      <div class="card-head"><div><h3>${esc(tr('Semua studio'))}</h3><p class="card-sub">${esc(tr('Jumlah anggota, aktivitas terakhir, dan status tiap studio. Klik Segarkan untuk data terbaru.'))}</p></div></div>
+      <div class="card-head"><div><h3>${esc(tr('Semua studio'))}</h3><p class="card-sub">${esc(tr('Jumlah anggota, pengguna yang pernah login, aktivitas terakhir, dan status tiap studio. Klik Segarkan untuk data terbaru.'))}</p></div></div>
       <div class="settings-body">
-        ${list.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>${esc(tr('Studio'))}</th><th>${esc(tr('CEO'))}</th><th>${esc(tr('Anggota'))}</th><th>${esc(tr('Proyek'))}</th><th>${esc(tr('Aktivitas terakhir'))}</th><th>${esc(tr('Status'))}</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="empty"><span class="empty-ic">${icon('layers', 20)}</span><h4>${esc(tr('Belum ada studio'))}</h4><p>${esc(tr('Studio baru akan muncul di sini setelah mendaftar.'))}</p></div>`}
+        ${list.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>${esc(tr('Studio'))}</th><th>${esc(tr('CEO'))}</th><th>${esc(tr('Anggota'))}</th><th>${esc(tr('Pemakai aplikasi'))}</th><th>${esc(tr('Proyek'))}</th><th>${esc(tr('Aktivitas terakhir'))}</th><th>${esc(tr('Status'))}</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="empty"><span class="empty-ic">${icon('layers', 20)}</span><h4>${esc(tr('Belum ada studio'))}</h4><p>${esc(tr('Studio baru akan muncul di sini setelah mendaftar.'))}</p></div>`}
       </div>
     </section>`;
 }
